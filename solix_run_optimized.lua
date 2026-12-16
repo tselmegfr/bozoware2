@@ -34,7 +34,34 @@ local function fn51()
 	return true
 end
 
+-- [solix-opt] single-flight guard: detach any previous instance before booting (queue_on_teleport / re-execute)
+pcall(function()
+	local genv = getgenv
+	local prev = (type(genv) == "function" and genv().__solix_instance) or nil
+	if type(prev) ~= "table" or type(prev.detach) ~= "function" then
+		return
+	end
+	prev.detach()
+	-- previous boot may still be initializing: give it a moment to publish its unload handler, then detach again
+	local t0 = os.clock()
+	while os.clock() - t0 < 10 and type(genv().__sf) ~= "table" do
+		task.wait(0.1)
+	end
+	prev.detach()
+end)
+
 task.spawn(function()
+	pcall(function()
+		local genv = getgenv and getgenv() or _G
+		genv.__solix_instance = {
+			detach = function()
+				local h = genv.__sf
+				if type(h) == "table" and type(h.solix_full_unload) == "function" then
+					pcall(h.solix_full_unload)
+				end
+			end,
+		}
+	end)
 	local n72 = 378400033
 	local n73 = 336389377
 
