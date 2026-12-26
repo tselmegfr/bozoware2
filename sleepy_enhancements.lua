@@ -1,6 +1,467 @@
 --!nocheck
 --!native
 
+local unifiedBypassOk, unifiedBypassError = pcall(function()
+	if not game:IsLoaded() then game.Loaded:Wait() end
+
+	if not (getgenv and hookmetamethod and hookfunction and newcclosure) then
+		return warn("[UnifiedBypass] missing executor functions")
+	end
+
+	local Players = game:GetService("Players")
+	local LP = Players.LocalPlayer
+	local playerScripts = LP:WaitForChild("PlayerScripts")
+
+	if getgenv().UnifiedBypass and getgenv().UnifiedBypass.installed then
+		return print("[UnifiedBypass] already installed")
+	end
+
+	local BLOCK_REMOTE = {
+		kick = true, ban = true, clientalert = true, anticheat = true, detection = true,
+		moderation = true, security = true, reportcheat = true, flagplayer = true,
+		reportplayer = true, cheatreport = true, antiexploit = true, exploitdetect = true,
+		unexpectedbehavior = true, clientmisc = true, clientphysics = true,
+		jumppower = true, punish = true, softkick = true, watchdog = true, sentinel = true,
+		screenshot = true, crash = true,
+	}
+
+	local BLOCK_REMOTE_SUB = {}
+	for key in pairs(BLOCK_REMOTE) do
+		if #key >= 5 then
+			table.insert(BLOCK_REMOTE_SUB, key)
+		end
+	end
+
+	local BLOCK_PAYLOAD = {
+		"unexpected behavior", "client misc", "client physics",
+		"jumppower error", "anticheat", "cheat detect", "exploit",
+	}
+
+	local AC_MODULES = {
+		"miscellaneouscontroller", "camerasecurity", "analyticspipelinecontroller",
+	}
+
+	local VOID_Y = -5000
+	local DESYNC_INTERVAL = 0.5
+	local WATCHDOG_INTERVAL = 8
+
+	local running = true
+	local desyncActive = false
+	local connections = {}
+	local hookedFunctions = {}
+	local metaWrappers = {}
+	local analyticsSeen = {}
+	local originals = {}
+
+	local kickNoop = function() end
+
+	-- Source of the host script, so its own traffic is never blocked.
+	local MAIN_SOURCE = debug.info(1, "s")
+
+	local function fromMainScript()
+		local level = 2
+		while level < 14 do
+			local ok, source = pcall(debug.info, level, "s")
+			if not ok then return false end
+			if source == MAIN_SOURCE then return true end
+			level += 1
+		end
+		return false
+	end
+
+	local function stealth(fn)
+		pcall(setstackhidden, fn, true)
+		pcall(debug.setinfo, fn, "s", "[C]")
+		pcall(debug.setinfo, fn, "n", "")
+		return fn
+	end
+
+	local function isOurThread()
+		return isourthread and isourthread() or false
+	end
+
+	local function remoteBlocked(name)
+		if type(name) ~= "string" then return false end
+		local low = name:lower()
+		if BLOCK_REMOTE[low] then return true end
+		for i = 1, #BLOCK_REMOTE_SUB do
+			if low:find(BLOCK_REMOTE_SUB[i], 1, true) then return true end
+		end
+		return false
+	end
+
+	local function payloadBlocked(...)
+		local function matches(value)
+			local low = value:lower()
+			for _, marker in ipairs(BLOCK_PAYLOAD) do
+				if low:find(marker, 1, true) then return true end
+			end
+			return false
+		end
+		for i = 1, select("#", ...) do
+			local value = select(i, ...)
+			if type(value) == "string" then
+				if matches(value) then return true end
+			elseif type(value) == "table" then
+				for _, inner in pairs(value) do
+					if type(inner) == "string" and matches(inner) then return true end
+				end
+			end
+		end
+		return false
+	end
+
+	local function isACCaller()
+		local ok, caller = pcall(getcallingscript)
+		if ok and caller then
+			local name = tostring(caller.Name or ""):lower()
+			if name == "miscellaneouscontroller" or name == "localscript3"
+				or name:find("anticheat", 1, true) or name:find("security", 1, true)
+				or name:find("detection", 1, true) or name:find("analytics", 1, true) then
+				return true
+			end
+		end
+		local level = 3
+		while debug.isvalidlevel(level) and level < 20 do
+			local okSource, source = pcall(debug.info, level, "s")
+			if okSource and type(source) == "string" then
+				local low = source:lower()
+				if low:find("miscellaneous", 1, true) or low:find("anticheat", 1, true)
+					or low:find("camerasecurity", 1, true) or low:find("analyticspipeline", 1, true) then
+					return true
+				end
+			end
+			level = level + 1
+		end
+		return false
+	end
+
+	local function disableACModule(obj)
+		if not obj or not (obj:IsA("ModuleScript") or obj:IsA("LocalScript")) then return end
+		local name = obj.Name:lower()
+		for _, ac in ipairs(AC_MODULES) do
+			if name == ac then
+				pcall(function() obj.Disabled = true end)
+				return
+			end
+		end
+	end
+
+	local remoteMethodCache = setmetatable({}, { __mode = "k" })
+	local function wrapRemoteMethod(method, methodName)
+		local cached = remoteMethodCache[method]
+		if cached then return cached end
+		cached = stealth(newcclosure(function(target, ...)
+			if typeof(target) == "Instance" and not fromMainScript() then
+				if methodName == "FireServer" then
+					local ok, name = pcall(function() return target.Name end)
+					if ok and remoteBlocked(name) then return nil end
+					if payloadBlocked(...) then return nil end
+				elseif methodName == "InvokeServer" then
+					local ok, name = pcall(function() return target.Name end)
+					if ok and remoteBlocked(name) then return nil end
+					if payloadBlocked(...) then return nil end
+				end
+			end
+			return method(target, ...)
+		end))
+		remoteMethodCache[method] = cached
+		return cached
+	end
+
+	pcall(function()
+		local oldKick
+		oldKick = hookfunction(LP.Kick, stealth(newcclosure(function(self, reason)
+			if self == LP or (typeof(self) == "Instance" and self.UserId == LP.UserId) then return end
+			return oldKick(self, reason)
+		end)))
+		table.insert(hookedFunctions, { target = LP.Kick, hook = nil })
+	end)
+
+	pcall(function()
+		local oldIndex
+		local wrapper = stealth(newcclosure(function(self, key)
+			if isOurThread() then return oldIndex(self, key) end
+			if key == "Kick" and typeof(self) == "Instance" and self:IsA("Player") and self.UserId == LP.UserId then
+				return kickNoop
+			end
+			if key == "FireServer" or key == "InvokeServer" then
+				local method = oldIndex(self, key)
+				if type(method) == "function" then
+					return wrapRemoteMethod(method, key)
+				end
+				return method
+			end
+			return oldIndex(self, key)
+		end))
+		oldIndex = hookmetamethod(game, "__index", wrapper)
+		originals.index = oldIndex
+		metaWrappers.index = { wrapper = wrapper, object = game }
+	end)
+
+	pcall(function()
+		if not getnamecallmethod then return end
+		local oldNamecall
+		local wrapper = stealth(newcclosure(function(self, ...)
+			if isOurThread() then return oldNamecall(self, ...) end
+
+			local method = getnamecallmethod()
+			local m = type(method) == "string" and method:lower() or ""
+
+			if m == "kick" then return nil end
+
+			if not checkcaller() and not fromMainScript() and (m == "fireserver" or m == "invokeserver" or m == "fireserverasync") then
+				local ok, name = pcall(function() return self.Name end)
+				if ok and remoteBlocked(name) then return nil end
+				if payloadBlocked(...) then return nil end
+			end
+
+			return oldNamecall(self, ...)
+		end))
+		oldNamecall = hookmetamethod(game, "__namecall", wrapper)
+		originals.namecall = oldNamecall
+		metaWrappers.namecall = { wrapper = wrapper, object = game }
+	end)
+
+	pcall(function()
+		if not getcallingscript then return end
+		local oldSet
+		oldSet = hookfunction(setmetatable, stealth(newcclosure(function(t, mt)
+			if checkcaller() then return oldSet(t, mt) end
+			if type(mt) == "table" and rawget(mt, "__mode") == "kv" and isACCaller() then
+				return oldSet(t, {})
+			end
+			return oldSet(t, mt)
+		end)))
+		table.insert(hookedFunctions, { target = setmetatable, hook = nil })
+	end)
+
+	pcall(function()
+		if not getrenv then return end
+		local renv = getrenv()
+		if not renv or not renv.setmetatable then return end
+		if renv.setmetatable == setmetatable then return end
+		local oldSet
+		oldSet = hookfunction(renv.setmetatable, stealth(newcclosure(function(t, mt)
+			if type(mt) == "table" and rawget(mt, "__mode") == "kv" and isACCaller() then
+				return oldSet(t, {})
+			end
+			return oldSet(t, mt)
+		end)))
+		table.insert(hookedFunctions, { target = renv.setmetatable, hook = nil })
+	end)
+
+	pcall(function()
+		if not getcallingscript then return end
+		local oldLen
+		oldLen = hookfunction(rawlen, stealth(newcclosure(function(t)
+			if type(t) == "table" then
+				local ok, caller = pcall(getcallingscript)
+				if ok and caller then
+					local name = tostring(caller.Name or ""):lower()
+					if name == "miscellaneouscontroller"
+						or name:find("anticheat", 1, true)
+						or name:find("security", 1, true) then
+						return 3
+					end
+				end
+			end
+			return oldLen(t)
+		end)))
+		table.insert(hookedFunctions, { target = rawlen, hook = nil })
+	end)
+
+	local function scanAnalytics()
+		pcall(function()
+			for _, value in ipairs(getgc()) do
+				if typeof(value) == "function" and islclosure(value) and not isexecutorclosure(value) and not analyticsSeen[value] then
+					local ok, source = pcall(debug.info, value, "s")
+					if ok and type(source) == "string" and source:find("AnalyticsPipelineController", 1, true) then
+						local hook = stealth(newcclosure(function()
+							pcall(task.wait, 1)
+						end))
+						local okHook = pcall(hookfunction, value, hook)
+						if okHook then
+							analyticsSeen[value] = hook
+							table.insert(hookedFunctions, { target = value, hook = hook })
+						end
+					end
+				end
+			end
+		end)
+	end
+
+	scanAnalytics()
+	task.delay(10, function()
+		if running then scanAnalytics() end
+	end)
+
+	local function sweep(root)
+		if not root then return end
+		pcall(function()
+			table.insert(connections, root.DescendantAdded:Connect(function(obj)
+				task.defer(disableACModule, obj)
+			end))
+		end)
+		pcall(function()
+			for _, obj in ipairs(root:GetDescendants()) do
+				disableACModule(obj)
+			end
+		end)
+	end
+
+	local acRoots = {
+		playerScripts,
+		game:GetService("ReplicatedFirst"),
+		game:GetService("StarterPlayer"),
+	}
+	for _, root in ipairs(acRoots) do
+		sweep(root)
+	end
+
+	local function getRoot()
+		local char = LP.Character or LP.CharacterAdded:Wait()
+		return char:WaitForChild("HumanoidRootPart", 5)
+	end
+
+	local function teleportVoid(root)
+		pcall(function()
+			root.AssemblyLinearVelocity = Vector3.zero
+			root.AssemblyAngularVelocity = Vector3.zero
+			root.CFrame = CFrame.new(root.Position.X, VOID_Y, root.Position.Z)
+		end)
+	end
+
+	local function activateDesync()
+		local root = getRoot()
+		if not root then return false end
+		pcall(function() root.Anchored = false end)
+		teleportVoid(root)
+		desyncActive = true
+		return true
+	end
+
+	local function deactivateDesync()
+		desyncActive = false
+	end
+
+	table.insert(connections, LP.CharacterAdded:Connect(function()
+		if not desyncActive then return end
+		task.defer(function()
+			local char = LP.Character
+			local root = char and char:FindFirstChild("HumanoidRootPart")
+			if root then teleportVoid(root) end
+		end)
+	end))
+
+	task.spawn(function()
+		while task.wait(DESYNC_INTERVAL) do
+			if not running then return end
+			if desyncActive then
+				local char = LP.Character
+				local root = char and char:FindFirstChild("HumanoidRootPart")
+				if root and root.Position.Y > VOID_Y + 100 then
+					teleportVoid(root)
+				end
+			end
+		end
+	end)
+
+	task.spawn(function()
+		while task.wait(WATCHDOG_INTERVAL) do
+			if not running then return end
+
+			for _, entry in ipairs(hookedFunctions) do
+				if entry.hook and isfunctionhooked then
+					local ok, hooked = pcall(isfunctionhooked, entry.target)
+					if ok and hooked == false then
+						pcall(hookfunction, entry.target, entry.hook)
+					end
+				end
+			end
+
+			if metaWrappers.namecall then
+				pcall(function()
+					local mt = getrawmetatable(metaWrappers.namecall.object)
+					if mt.__namecall ~= metaWrappers.namecall.wrapper then
+						hookmetamethod(metaWrappers.namecall.object, "__namecall", metaWrappers.namecall.wrapper)
+					end
+				end)
+			end
+			if metaWrappers.index then
+				pcall(function()
+					local mt = getrawmetatable(metaWrappers.index.object)
+					if mt.__index ~= metaWrappers.index.wrapper then
+						hookmetamethod(metaWrappers.index.object, "__index", metaWrappers.index.wrapper)
+					end
+				end)
+			end
+
+			for _, root in ipairs(acRoots) do
+				pcall(function()
+					for _, obj in ipairs(root:GetDescendants()) do
+						disableACModule(obj)
+					end
+				end)
+			end
+		end
+	end)
+
+	local function unload()
+		running = false
+		desyncActive = false
+		for _, conn in ipairs(connections) do
+			pcall(function() conn:Disconnect() end)
+		end
+		for _, entry in ipairs(hookedFunctions) do
+			pcall(restorefunction, entry.target)
+		end
+		if originals.namecall then
+			pcall(hookmetamethod, game, "__namecall", originals.namecall)
+		end
+		if originals.index then
+			pcall(hookmetamethod, game, "__index", originals.index)
+		end
+		pcall(clearteleportqueue)
+		connections = {}
+		hookedFunctions = {}
+		metaWrappers = {}
+		getgenv().UnifiedBypass.installed = false
+		print("[UnifiedBypass] unloaded")
+	end
+
+	pcall(function()
+		if queue_on_teleport then
+			local ok, source = pcall(function()
+				return readfile("UnifiedBypass.lua")
+			end)
+			if ok and type(source) == "string" and #source > 0 then
+				queue_on_teleport(source)
+			end
+		end
+	end)
+
+	getgenv().UnifiedBypass = {
+		installed = true,
+		activateDesync = activateDesync,
+		deactivateDesync = deactivateDesync,
+		desyncActive = function() return desyncActive end,
+		rescan = function()
+			scanAnalytics()
+			for _, root in ipairs(acRoots) do
+				pcall(function()
+					for _, obj in ipairs(root:GetDescendants()) do
+						disableACModule(obj)
+					end
+				end)
+			end
+		end,
+		unload = unload,
+	}
+
+end)
+if not unifiedBypassOk then warn('[UnifiedBypass] install failed: ' .. tostring(unifiedBypassError)) end
+
 local arguments = table.pack(...)
 local sharedEnv = getgenv and getgenv() or _G
 local previous = rawget(sharedEnv, 'sleepy enhancements')
