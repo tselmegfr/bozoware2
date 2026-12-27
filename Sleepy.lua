@@ -9,6 +9,59 @@ local function sleepy_boot(stage)
     end
 end
 sleepy_boot("startup entered")
+-- Hard load gate: the Rivals UI is not built until the client has finished
+-- loading, so nothing below may run during the loading screen.
+do
+	local gateStarted = os.clock()
+	local function gate_log(stage)
+		sleepy_boot("gate: " .. stage .. " t+" .. string.format("%.1f", os.clock() - gateStarted))
+	end
+	-- 1) Roblox finished loading. Bounded so a stalled join can never wedge us.
+	if not game:IsLoaded() then
+		gate_log("waiting for game load")
+		local loaded = false
+		task.spawn(function()
+			pcall(function()
+				game.Loaded:Wait()
+			end)
+			loaded = true
+		end)
+		while not loaded and os.clock() - gateStarted < 180 do
+			task.wait()
+		end
+		if not loaded then
+			gate_log("game load timeout")
+		end
+	end
+	-- 2) LocalPlayer exists.
+	local players = game:GetService("Players")
+	local player = players.LocalPlayer
+	local playerStarted = os.clock()
+	while not player and os.clock() - playerStarted < 60 do
+		task.wait(0.25)
+		player = players.LocalPlayer
+	end
+	-- 3) PlayerGui is parented AND populated. game:IsLoaded alone races this.
+	if player then
+		local guiStarted = os.clock()
+		local guiReady = false
+		while os.clock() - guiStarted < 60 do
+			local playerGui = player:FindFirstChildOfClass("PlayerGui")
+			if playerGui and #playerGui:GetChildren() > 0 then
+				guiReady = true
+				break
+			end
+			task.wait(0.25)
+		end
+		gate_log(guiReady and "player gui ready" or "player gui poll timed out")
+	else
+		gate_log("no local player")
+	end
+	-- 4) Settle: Rivals' menu controller finishes wiring shortly after load.
+	gate_log("settling 10s")
+	task.wait(10)
+	gate_log("released")
+end
 -- sleepy.gg | sleepy lifetime
 -- Embedded ESP library; no runtime download required.
 local SLEEPY_ESP_SOURCE = [====[ if LPH_OBFUSCATED == nil then
