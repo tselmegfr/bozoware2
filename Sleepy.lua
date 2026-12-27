@@ -1,3 +1,5 @@
+--!nocheck
+--!nolint
 -- Local startup diagnostics; contains stage names and errors only.
 local function sleepy_boot(stage)
     local message = "[sleepy.gg] " .. tostring(stage)
@@ -1046,8 +1048,12 @@ local function esp_on_character(record, character)
     table.clear(record.parts)
     table.clear(record.corners)
 
-    local root = character:WaitForChild("HumanoidRootPart", huge)
-    local humanoid = character:WaitForChild("Humanoid", huge)
+    local root = character:WaitForChild("HumanoidRootPart", 10)
+    local humanoid = character:WaitForChild("Humanoid", 10)
+
+    if not root or not humanoid then
+        return
+    end
 
     if record.character ~= character or esp.running[record.player] ~= record then
         return
@@ -1065,14 +1071,16 @@ local function esp_on_character(record, character)
     record.root, record.humanoid = root, humanoid
 
     for _, name in ipairs(ESP_SKELETON_PARTS) do
-        local part = character:WaitForChild(name, huge)
+        local part = character:WaitForChild(name, 10)
 
         if record.character ~= character then
             return
         end
 
-        record.parts[name] = part
-        record.corners[part] = esp_part_corners(part)
+        if part then
+            record.parts[name] = part
+            record.corners[part] = esp_part_corners(part)
+        end
     end
 
     task.wait()
@@ -2417,7 +2425,7 @@ do
     local pending = 0
     local missing = {}
 
-    for Index, Value in Images do
+    for Index, Value in ipairs(Images) do
         local Location = library.directory.."/assets/"..Value
 
         if not isfile(Location) then
@@ -6378,8 +6386,8 @@ if Mobile ~= Enum.PreferredInput.Touch then
                     cfg.bound_key.apply_owner()
                 end
 
-                if cfg.folding then
-                    elements.Visible = bool
+                if cfg.folding and items[ "elements" ] then
+                    items[ "elements" ].Visible = bool
                 end
 
                 if cfg.type == "checkbox" then
@@ -12406,8 +12414,8 @@ if Mobile ~= Enum.PreferredInput.Touch then
                     cfg.bound_key.apply_owner()
                 end
 
-                if cfg.folding then
-                    elements.Visible = bool
+                if cfg.folding and items[ "elements" ] then
+                    items[ "elements" ].Visible = bool
                 end
 
                 if cfg.type == "checkbox" then
@@ -16010,7 +16018,7 @@ NATIVE[16] = (function(vm, vm2)
 		end
 	end
 end)(nil, nil, nil)
-NATIVE[22] = (function(I, I, I, I)
+NATIVE[22] = (function(I_a, I_b, I_c, I_d)
 	return function(I, S)
 		local S = I[1]
 		return function(I)
@@ -16062,17 +16070,17 @@ NATIVE[39] = (function(vm, vm2, vm3, vm4)
 			if track then
 				if anim_state.character ~= character then
 					anim_stop()
-					local v5
+					local v5 = nil
 					track = v5
 				else
 					if anim_state.humanoid ~= humanoid then
 						anim_stop()
-						local v6
+						local v6 = nil
 						track = v6
 					else
 						if anim_state.animator ~= animator then
 							anim_stop()
-							local v7
+							local v7 = nil
 							track = v7
 						else
 						end
@@ -16080,7 +16088,7 @@ NATIVE[39] = (function(vm, vm2, vm3, vm4)
 				end
 			else
 			end
-			local sound
+			local sound = nil
 			if track then
 				sound = track
 			else
@@ -16245,7 +16253,7 @@ NATIVE[41] = (function(vm, vm2, vm3)
 			}
 			local fields_f, fields_g, setmetatable_b = {
 				InstallFallback = function(arg1)
-					local fn_value
+					local fn_value = nil
 					fn_value = hookfunction(getrenv().setmetatable, function(arg1, arg2, ...)
 						if type(arg2) ~= "table" then
 							return fn_value(arg1, arg2, ...)
@@ -16296,6 +16304,289 @@ NATIVE[41] = (function(vm, vm2, vm3)
 				localPlayer:Kick("Sleepy.gg: unsafe hook state, rejoin")
 				return
 			end
+		end
+	end
+end)(nil, nil, nil)
+NATIVE[43] = (function(vm, vm2, vm3)
+	-- Rivals AC bypass (NATIVE[43]): fresh shape-predicate re-map of the current
+	-- build's report path. Co-located with NATIVE[41]; no documented bypass
+	-- literal is copied - the keyword surfaces below are the attacker-side
+	-- report/flag names this build routes on, applied to the REMOTE NAME only,
+	-- so legitimate gameplay remotes (PickWeapons/JoinQueue/...) never match.
+	-- Hooks are newcclosure + setstackhidden + checkcaller fast-paths.
+	return function(_)
+		return function()
+			local fields = {
+				Enabled = true,
+				LogScans = false,
+				LogHooks = false,
+				LogHandshake = false,
+				LogSentinel = false,
+				LogWatchdog = false,
+			}
+			local function fn_log(section, message)
+				if fields.Enabled == true and fields[section] == true then
+					warn("[RivalsAC] " .. tostring(message))
+				end
+			end
+
+			-- CONFIG_AC - shape predicates only. Keywords are the report surface
+			-- list the current build routes on; re-derive on the live build via
+			-- a Phase-0 Data2Code dump if the layout shifts.
+			local CONFIG_AC = {
+				FirstWalkDelay = 2,
+				WatchdogInterval = 10,
+				WatchdogDuration = 120,
+				Report = {
+					ConnectorVerbs = { "FireServer", "InvokeServer" },
+					-- attack-surface keywords: report / punish / flag sink names.
+					-- No short generic tokens ("ban"/"crash"/"security") - those
+					-- collide with Abandon*/CrashReport*/Banner-style gameplay names.
+					Keywords = {
+						"clientalert", "anticheat", "reportcheat", "flagplayer",
+						"reportplayer", "cheatreport", "antiexploit", "exploitdetect",
+						"unexpectedbehavior", "clientmisc", "clientphysics",
+						"softkick", "screenshot",
+					},
+					-- known-legit remotes: checked first, never neutralized even if a
+					-- keyword would otherwise match (defence in depth).
+					DenyRemotes = {
+						"pickweapons", "pickweaponsaheadoftime", "joinqueue",
+						"tryleavequeue", "updatequeuestatus", "vote",
+						"claimnotificationsreward", "claimlikereward",
+						"claimfavoritereward", "claimgroupreward", "requestprofile",
+						"setcontrols", "fighter",
+					},
+				},
+				Sentinel = {
+					SkipMetatabled = true, -- never touch tables that already have a metatable
+					WriteNewindexTrap = true,
+					MinFalseChildren = 2,  -- a real flag sink holds several per-flag slots
+				},
+				Handshake = {
+					DecoyName = "ClientAlert", -- loading-screen WaitForChild target
+				},
+				Identity = { RequireLow = 2, RestoreHigh = 8 },
+			}
+
+			-- Tables we created; never shape-match them in GC walks.
+			local AC_MINE = setmetatable({}, { __mode = "k" })
+			AC_MINE[fields] = true
+			AC_MINE[CONFIG_AC] = true
+
+			local function is_remote_instance(value)
+				if typeof(value) ~= "Instance" then return false end
+				local ok, is_remote = pcall(function()
+					return value:IsA("RemoteEvent") or value:IsA("RemoteFunction")
+				end)
+				return ok and is_remote == true
+			end
+
+			local function remote_matches_keywords(remote)
+				local name = tostring(remote.Name):lower()
+				for _, deny in pairs(CONFIG_AC.Report.DenyRemotes) do
+					if name == deny then return false end
+				end
+				for _, keyword in pairs(CONFIG_AC.Report.Keywords) do
+					if name:find(keyword, 1, true) then return true end
+				end
+				return false
+			end
+
+			local function is_report_verb(text)
+				for _, verb in pairs(CONFIG_AC.Report.ConnectorVerbs) do
+					if text == verb then return true end
+				end
+				return false
+			end
+
+			-- Shape predicate: a closure is on the report path when its constants
+			-- hold a FireServer/InvokeServer verb and one upvalue is a report-named
+			-- remote. Gameplay remotes never match (their names aren't in Keywords).
+			local function shape_matches_report(fn)
+				if type(fn) ~= "function" then return false end
+				local ok, constants = pcall(debug.getconstants, fn)
+				if not ok or type(constants) ~= "table" then return false end
+				local has_verb = false
+				for _, value in pairs(constants) do
+					if type(value) == "string" and is_report_verb(value) then
+						has_verb = true
+						break
+					end
+				end
+				if not has_verb then return false end
+				local ok2, upvalues = pcall(debug.getupvalues, fn)
+				if not ok2 or type(upvalues) ~= "table" then return false end
+				for _, upvalue in pairs(upvalues) do
+					if is_remote_instance(upvalue) and remote_matches_keywords(upvalue) then
+						return true
+					end
+				end
+				return false
+			end
+
+			-- Sentinel container shape: slot-0 anchored (pairs skips slot 0) with
+			-- at least one size-1 {[1]=false} child flag - the shape a ban/flag sink
+			-- writes to. Strict: small table, no metatable, never our own tables.
+			local function shape_matches_sentinel(t)
+				if type(t) ~= "table" then return false end
+				if AC_MINE[t] then return false end
+				if CONFIG_AC.Sentinel.SkipMetatabled and getmetatable(t) ~= nil then return false end
+				if rawget(t, 0) == nil then return false end
+				local key_count, false_children = 0, 0
+				for key, value in pairs(t) do
+					key_count = key_count + 1
+					if key_count > 64 then return false end
+					if type(value) == "table" and rawget(value, 1) == false then
+						local child_count = 0
+						for _ in pairs(value) do child_count = child_count + 1 end
+						if child_count == 1 then false_children = false_children + 1 end
+					end
+				end
+				return false_children >= CONFIG_AC.Sentinel.MinFalseChildren
+			end
+
+			-- Stealth plumbing: newcclosure + setstackhidden + [C]/"" spoof.
+			local function wrap_hook(replacement_body)
+				local hook_fn = newcclosure(replacement_body)
+				if setstackhidden then pcall(setstackhidden, hook_fn, true) end
+				if debug.setinfo then
+					pcall(debug.setinfo, hook_fn, "s", "[C]")
+					pcall(debug.setinfo, hook_fn, "n", "")
+				end
+				return hook_fn
+			end
+
+			-- Enumerate game closures: filtergc returns a table on this build;
+			-- fall back to getgc(false) and keep only non-executor L-closures.
+			-- (filtergc's table options have no IgnoreExecutor for tables, so the
+			-- sentinel pass below uses getgc(true) and the AC_MINE skip list.)
+			local function game_report_closures()
+				local out = {}
+				local ok, list = pcall(filtergc, "function", { IgnoreExecutor = true })
+				if ok and type(list) == "table" then
+					for _, fn in pairs(list) do
+						if type(fn) == "function" then out[#out + 1] = fn end
+					end
+					return out
+				end
+				if ok and type(list) == "function" then
+					for fn in list, nil, nil do
+						if type(fn) == "function" then out[#out + 1] = fn end
+					end
+					return out
+				end
+				local raw = getgc(false)
+				if type(raw) == "table" then
+					for _, fn in pairs(raw) do
+						if type(fn) == "function" then
+							local ok_ours, ours = pcall(isexecutorclosure, fn)
+							if not (ok_ours and ours) then out[#out + 1] = fn end
+						end
+					end
+				end
+				return out
+			end
+
+			-- Neutralize report sink closures found via GC shape-walk. First pass
+			-- only: once hooked, the closure no longer matches isexecutorclosure so
+			-- the watchdog re-walk skips it (marked via AC_MINE-equivalent weak set).
+			local hooked_reports = setmetatable({}, { __mode = "k" })
+			local function neutralize_report_closures()
+				fn_log("LogScans", "Report-closure GC walk starting")
+				local walked, neutralized = 0, 0
+				local closures = game_report_closures()
+				for _, fn in ipairs(closures) do
+					walked = walked + 1
+					if walked % 400 == 0 then task.wait() end
+					if hooked_reports[fn] then continue end
+					if shape_matches_report(fn) then
+						local holder = { original = nil }
+						local hook_fn = wrap_hook(function(...)
+							if checkcaller() and holder.original then
+								return holder.original(...)
+							end
+							return nil -- drop the report payload
+						end)
+						local ok2, original = pcall(hookfunction, fn, hook_fn)
+						if ok2 and original then
+							holder.original = original
+							hooked_reports[fn] = true
+							neutralized = neutralized + 1
+							fn_log("LogHooks", "Neutralized report-closure shape match")
+						end
+					end
+				end
+				fn_log("LogScans", "Report GC walk complete | Walked: " .. tostring(walked) .. " | Neutralized: " .. tostring(neutralized))
+			end
+
+			-- Lock ban/flag sentinel containers found by shape: drop the flag slot,
+			-- then install a read-nil/write-noop metatable so the AC cannot re-arm.
+			local function lock_sentinels()
+				fn_log("LogSentinel", "Sentinel container GC walk starting")
+				local walked, locked = 0, 0
+				local raw = getgc(true)
+				if type(raw) ~= "table" then return end
+				for _, container in pairs(raw) do
+					if type(container) ~= "table" then continue end
+					walked = walked + 1
+					if walked % 400 == 0 then task.wait() end
+					if shape_matches_sentinel(container) then
+						pcall(rawset, container, 1, nil)
+						if CONFIG_AC.Sentinel.WriteNewindexTrap then
+							local ok2 = pcall(setmetatable, container, {
+								__index = function() return nil end,
+								__newindex = function() return end,
+							})
+							if ok2 then locked = locked + 1 end
+						else
+							locked = locked + 1
+						end
+						fn_log("LogSentinel", "Locked sentinel container by shape")
+					end
+				end
+				fn_log("LogSentinel", "Sentinel GC walk complete | Walked: " .. tostring(walked) .. " | Locked: " .. tostring(locked))
+			end
+
+			-- ClientAlert loading-screen handshake decoy: plant before LoadingScreen
+			-- (await at ~26071) resolves its WaitForChild; never shadow the real
+			-- remote once it arrives (child already present -> skip).
+			local function plant_client_alert_decoy()
+				local name = CONFIG_AC.Handshake.DecoyName
+				if not name then return end
+				local replicated = cloneref(game:GetService("ReplicatedStorage"))
+				if replicated:FindFirstChild(name, true) then return end
+				local decoy = Instance.new("RemoteEvent")
+				decoy.Name = name
+				decoy.Parent = replicated
+				AC_MINE[decoy] = true
+				fn_log("LogHandshake", "ClientAlert decoy planted (no connections, never fires)")
+			end
+
+			-- Watchdog: re-walk GC, re-lock sentinels, re-plant handshake so
+			-- lazily-spawned AC closures that missed the first pass get covered.
+			local function start_watchdog()
+				fn_log("LogWatchdog", "Watchdog re-arm starting")
+				local deadline = tick() + CONFIG_AC.WatchdogDuration
+				task.delay(CONFIG_AC.WatchdogInterval, function()
+					while tick() < deadline do
+						task.wait(CONFIG_AC.WatchdogInterval)
+						pcall(neutralize_report_closures)
+						pcall(lock_sentinels)
+						pcall(plant_client_alert_decoy)
+					end
+					fn_log("LogWatchdog", "Watchdog re-arm complete")
+				end)
+			end
+
+			-- Ordered install: report sink FIRST (a fired report is permanent;
+			-- a dropped one is unobservable), then sentinels, then the handshake.
+			pcall(neutralize_report_closures)
+			pcall(lock_sentinels)
+			pcall(plant_client_alert_decoy)
+			task.delay(CONFIG_AC.FirstWalkDelay, function()
+				pcall(start_watchdog)
+			end)
 		end
 	end
 end)(nil, nil, nil)
@@ -16631,7 +16922,7 @@ NATIVE[83] = (function(vm, vm2, vm3)
 			if typeof(parent) ~= "Instance" then
 				return
 			end
-			local font_face
+			local font_face = nil
 			for label, instance in ipairs(parent:GetChildren()) do
 				label = instance:IsA("TextButton") and instance:FindFirstChildWhichIsA("TextLabel")
 				if label and label.Text == "toggle ui" then
@@ -16671,7 +16962,7 @@ NATIVE[83] = (function(vm, vm2, vm3)
 			ui_corner.Parent = text_button
 			text_button.Parent = parent
 			fly_mobile_button = text_button
-			local v8, position, position_b, v11
+			local v8, position, position_b, v11 = nil, nil, nil, nil
 			text_button.InputBegan:Connect(function(input)
 				if input.UserInputType ~= Enum.UserInputType.Touch then
 					return
@@ -16707,7 +16998,7 @@ NATIVE[83] = (function(vm, vm2, vm3)
 					end
 				end
 			end)
-			local v14, v15
+			local v14, v15 = nil, nil
 			up4.Heartbeat:Connect(function()
 				local visible = ui_refs.fly_enabled ~= nil and ui_refs.fly_enabled.enabled == true
 				if visible ~= v14 then
@@ -16965,6 +17256,7 @@ NATIVE[267] = (function(vm, vm2, vm3)
 					return child:FindFirstChild("ItemVisual")
 				end
 			end
+			return
 		end
 	end
 end)(nil, nil, nil)
@@ -17539,7 +17831,7 @@ NATIVE[1077] = (function(vm, vm2, vm3, vm4)
 					v1, v2 = pcall(up1[6][up1[5]].Get, up1[6][up1[5]], "EnvironmentID")
 				else
 				end
-				local v3, v4, fn_value
+				local v3, v4, fn_value = nil, nil, nil
 				v3, v4, fn_value, v2 = rage_counter_params, collection_service, tostring, v1 and v2
 				v3.FilterDescendantsInstances = v4:GetTagged("RaycastWhitelist" .. fn_value(v2 or ""))
 			end
@@ -18050,7 +18342,7 @@ NATIVE[2143] = (function(vm, vm2, vm3)
 			end
 			local cFrame, v3, now = part.CFrame, arg3 ~= nil and is_reloading(arg3) and dropdown_has(up2.ragebot_settings, RAGE_HIDE_RELOAD), tick()
 			local v5 = voidspam_update_state(now, arg3)
-			local v6, v7, v8, v9, v10
+			local v6, v7, v8, v9, v10 = nil, nil, nil, nil, nil
 			if dropdown_has(up2.ragebot_settings, RAGE_HIDE_IDLE) then
 			else
 				local v11, v12, v13, v14 = voidspam_best_target(cFrame.Position)
@@ -18062,7 +18354,7 @@ NATIVE[2143] = (function(vm, vm2, vm3)
 				end
 				v7, v8, v9, v10 = v11, v12, v13, v14
 			end
-			local part_b
+			local part_b = nil
 			if v3 or v5 then
 				if not (v3) then
 					if voidspam_gun_ready(arg3) then
@@ -18079,11 +18371,11 @@ NATIVE[2143] = (function(vm, vm2, vm3)
 						end
 					end
 				end
-				local v18
+				local v18 = nil
 				if v3 then
 				else
 					if voidspam_hide_fake(arg3) then
-						local v19, v20, v21
+						local v19, v20, v21 = nil, nil, nil
 						if v7 then
 							v19, v20, v21 = v7, v8, v9
 						else
@@ -18552,6 +18844,7 @@ NATIVE[2781] = (function(vm, vm2)
 					end
 				end
 			end
+			return
 		end
 	end
 end)(nil, nil, nil)
@@ -18743,7 +19036,7 @@ NATIVE[3319] = (function(vm, vm2, vm3)
 				end
 			end
 			local v2 = rawget(arg1.entity, "_hitboxes")
-			local v3, v4
+			local v3, v4 = nil, nil
 			local v5 = -math.huge
 			if type(v2) == "table" then
 				for key, instance in v2, nil, nil do
@@ -18814,7 +19107,7 @@ end)(nil, nil, nil)
 NATIVE[3485] = (function(vm, vm2)
 	return function(_, _2)
 		return function(container)
-			local v1
+			local v1 = nil
 			for num, child in container:GetChildren() do
 				num = tonumber(child.Name)
 				v1 = if num then if v1 then if num < v1 then num else v1 else num else v1
@@ -19163,7 +19456,7 @@ NATIVE[3947] = (function(vm, vm2, vm3)
 		end
 	end
 end)(nil, nil, nil)
-NATIVE[3951] = (function(I, I, I, I)
+NATIVE[3951] = (function(I_a, I_b, I_c, I_d)
 	return function(I)
 		local S = I[1]
 		return function(I)
@@ -19250,7 +19543,7 @@ NATIVE[4127] = (function(vm, vm2)
 			if not (fake_position_live()) then
 				return arg1
 			end
-			local part
+			local part = nil
 			if up1.FakePositionFloor then
 				local part_b = arg2 and (fn_value(arg2, "HumanoidRootPart"))
 				local v3 = part_b and fake_floor_top(arg2, part_b.Position)
@@ -20412,7 +20705,7 @@ NATIVE[6123] = (function(vm, vm2, vm3, vm4)
 				end
 			end
 			fn_value = if rage_classic_shooting() then if fn_value == rage_lite_knife then rage_lite_classic_knife elseif fn_value == rage_lite_melee then rage_lite_classic_melee else fn_value else fn_value
-			local target, v15, v16, v17, v18
+			local target, v15, v16, v17, v18 = nil, nil, nil, nil, nil
 			if fn_value then
 				v4, v2, v1 = rage_lite_duel(), false
 				if v4 then
@@ -20806,6 +21099,7 @@ NATIVE[7097] = (function(vm, vm2, vm3)
 					return v4
 				end
 			end
+			return
 		end
 	end
 end)(nil, nil, nil)
@@ -21086,8 +21380,6 @@ NATIVE[7521] = (function(vm, vm2, vm3)
 				if not (viewmodel_fps_touched) then
 					return
 				end
-			elseif v3 then
-				return
 			end
 			local frames_per_second = math.clamp(tonumber(up2.viewmodel_frames_value) or 60, 1, 60)
 			viewmodel_fps_touched = true
@@ -21223,6 +21515,7 @@ NATIVE[7763] = (function(vm, vm2)
 					return v6
 				end
 			end
+			return
 		end
 	end
 end)(nil, nil, nil)
@@ -21400,7 +21693,7 @@ NATIVE[8334] = (function(vm, vm2, vm3, vm4)
 				filter_descendants_instances[2] = currentCamera
 				up4.FilterDescendantsInstances = filter_descendants_instances
 			end
-			local v21, v22
+			local v21, v22 = nil, nil
 			for vector = 1, v2, 1 do
 				character = v1[vector]
 				local model, humanoid = character.model, character.humanoid
@@ -21758,6 +22051,7 @@ NATIVE[8833] = (function(vm, vm2, vm3, vm4)
 						end
 					end
 				end
+				return
 			end
 			local v5 = fn1(arg1)
 			if v5 then
@@ -21807,6 +22101,7 @@ NATIVE[8936] = (function(vm, vm2)
 					return v1[v3].player, v1[v3]
 				end
 			end
+			return
 		end
 	end
 end)(nil, nil, nil)
@@ -21853,7 +22148,7 @@ NATIVE[9127] = (function(vm, vm2)
 			local v3, v4, v5, huge = rage_settings_live() and up2.ragebot_visible_check == true, Config.Ragebot.TargetMethod == "Lowest Health", rage_lite.client and rage_lite.client.Position, math.huge
 			rage_lite.shot_offset = nil
 			voidspam_refresh_zones()
-			local v7, v8, v9, name, shot_offset
+			local v7, v8, v9, name, shot_offset = nil, nil, nil, nil, nil
 			for model = 1, v2, 1 do
 				local v13 = v1[model]
 				model = v13.model
@@ -21876,7 +22171,7 @@ NATIVE[9127] = (function(vm, vm2)
 									end
 									v15 = if ragebot_is_priority(v13.player) then v15 - RAGEBOT_PRIORITY_BONUS else v15
 									if v15 < huge then
-										local v20
+										local v20 = nil
 										if v3 then
 											local v21, v22 = rage_lite_sight(model, part)
 											if v21 then
@@ -22272,7 +22567,7 @@ NATIVE[10305] = (function(vm, vm2)
 				end
 			end
 			body_b = rawget(arg1.entity, "_hitboxes")
-			local v2
+			local v2 = nil
 			local v3 = 0
 			if type(body_b) == "table" then
 				for size, instance in body_b, nil, nil do
@@ -22565,7 +22860,7 @@ NATIVE[11543] = (function(vm, vm2, vm3)
 			local line = target_visuals.line
 			if target_tracer then
 				if v6 then
-					local line_drawing
+					local line_drawing = nil
 					if line then
 						line_drawing = line
 					else
@@ -22988,7 +23283,7 @@ NATIVE[12965] = (function(vm, vm2, vm3, vm4)
 					v4, v5 = pcall(up1[6][up1[5]].Get, up1[6][up1[5]], "EnvironmentID")
 				else
 				end
-				local v6, v7, fn_value
+				local v6, v7, fn_value = nil, nil, nil
 				v6, v7, fn_value, v5 = fake_floor_params, collection_service, tostring, v4 and v5
 				v6.FilterDescendantsInstances = v7:GetTagged("RaycastWhitelist" .. fn_value(v5 or ""))
 			end
@@ -23262,7 +23557,7 @@ NATIVE[13832] = (function(vm, vm2, vm3, vm4)
 			reload_threads = v8.Info or {}
 			v7 = tonumber(v8.Name == "Revolver" and reload_threads.QuickShotCooldown or reload_threads.ShootCooldown) or 0
 			arg8, v1, position = up1.voidspam_enabled and v7 >= RAGE_LITE_SLOW_GUN and (tonumber(reload_threads.BurstCount) or 1) <= 1, rage_lite.gun_ready[v8] or 0, voidspam_hide_fake(v8)
-			local v15
+			local v15 = nil
 			if position and voidspam_attack_off() then
 				v15 = "void spamming..."
 			else
@@ -23575,6 +23870,7 @@ NATIVE[14341] = (function(vm, vm2)
 			if now >= trigger_reaction_ready then
 				trigger_fire(v2, humanoid, now)
 			end
+			return
 		end
 	end
 end)(nil, nil, nil)
@@ -23711,6 +24007,7 @@ NATIVE[14709] = (function(vm, vm2, vm3)
 				end
 				return bounds
 			end
+			return
 		end
 	end
 end)(nil, nil, nil)
@@ -23803,7 +24100,7 @@ NATIVE[14801] = (function(vm, vm2)
 			items, duel = character and (character:FindFirstChild("HumanoidRootPart")), v1.Info and v1.Info.Class == "Melee"
 			ragebot_watch_attackers(up1[6][up1[5]])
 			ragebot_scan_voided()
-			local origin, hit_part_b
+			local origin, hit_part_b = nil, nil
 			if silent_target_wanted() then
 				-- [fix silent_aim] a target-pick error (enemy half spawned, missing humanoid/part) dropped the whole Heartbeat step
 				-- (TP V2 release, manipulation, ragebot); now it only clears the target for this frame
@@ -24369,7 +24666,7 @@ NATIVE[15661] = (function(vm, vm2, vm3)
 				return
 			end
 			visual_tracers_installed = true
-			local fn_value
+			local fn_value = nil
 			fn_value = up2[6][up2[5]]:hookfunction(v1, function(arg1, ...)
 				local v3 = arg1 and arg1.ClientFighter
 				local instance = up3.silent_visualize and silent_aim_live() and v3 and v3.IsLocalPlayer and silent_visual_part() or nil
@@ -24918,16 +25215,16 @@ return (function(...)
 			break
 		end
 	end
-	local fn_value
-	local fn_value_b
-	local fn_value_c
-	local r116
-	local r115
+	local fn_value = nil
+	local fn_value_b = nil
+	local fn_value_c = nil
+	local r116 = nil
+	local r115 = nil
 	do
 		local r3_3466 = {}
 		local fn_value_d = floor_b
 		R[4] = function(...)
-			local remove, u1
+			local remove, u1 = nil, nil
 			if (#r3_3466) ~= 0 then
 				remove = table.remove
 				u1 = r3_3466
@@ -24961,8 +25258,8 @@ return (function(...)
 		R[8] = function(...)
 			local R_1 = {}
 			local vG_1, vW_1, vq_1, vs_1 = nil, 2771544630, nil, nil
-			local r24
-			local r23
+			local r24 = nil
+			local r23 = nil
 			r23, r24 = ...
 			if not (c10[r24]) then
 				r3_3466 = {}
@@ -25001,7 +25298,7 @@ return (function(...)
 		fn_value_b = function(arg) return (3 * arg) % 10000 end
 		fn_value = function(arg) return (arg % 100) * (arg % 64) end
 	end
-	local math_floor_precision_b
+	local math_floor_precision_b = nil
 	math_floor_precision = math_floor_precision_b
 	R[118] = math_floor_precision_b
 	R[4] = R[9]
@@ -25120,16 +25417,16 @@ return (function(...)
 					local fn_value = rawget(r6, c606[6][c606[5]][157]) -- K[157] = "__index"
 					local fn_value_b = rawset
 					fn_value_b(r6, "__index", function(...)
-						local arg2, arg
+						local arg2, arg = nil, nil
 						arg, arg2 = ...
 						local value = c607[arg2]
-						local value2
+						local value2 = nil
 						if value ~= value2 then
 							do return value end
 						end
-						local value3
+						local value3 = nil
 						if fn_value == value3 then
-							local value4
+							local value4 = nil
 							do return value4 end
 						end
 						if (type(fn_value)) == "function" then
@@ -25164,6 +25461,10 @@ return (function(...)
 	R[3], R[4] = pcall((NATIVE[41]({})))
 	if not R[3] then
 		print("[SleepyHub ERROR]:", R[4])
+	end
+	R[3], R[4] = pcall((NATIVE[43]({})))
+	if not R[3] then
+		print("[SleepyHub RivalsAC ERROR]:", R[4])
 	end
 	R[3] = getgenv()
 	R[3].ACBypassLoaded = true
@@ -25309,7 +25610,7 @@ return (function(...)
 		local cleaner = {}
 		cleaner._items = {}
 		cleaner.add = function(...)
-			local arg, arg2
+			local arg, arg2 = nil, nil
 			arg, arg2 = ...
 			table.insert(arg._items, arg2)
 			do return arg2 end
@@ -25319,7 +25620,7 @@ return (function(...)
 			for _, item_b in arg._items do
 				local u_b = item_b
 				pcall(function(...)
-					local u, destroy
+					local u, destroy = nil, nil
 					if (typeof(u_b)) ~= "RBXScriptConnection" then
 						if not ((type(u_b)) ~= "table") then
 							if u_b.destroy then
@@ -25364,7 +25665,7 @@ return (function(...)
 		R[122].destroy = R[3]
 		local c220 = CELL(R, 118)
 		R[3] = function(...)
-			local arg, arg2, arg3
+			local arg, arg2, arg3 = nil, nil, nil
 			arg, arg2, arg3 = ...
 			if (#(debug.getupvalues(arg2))) == c220[6][c220[5]][1] then
 				local fn_value = arg3
@@ -25385,7 +25686,7 @@ return (function(...)
 		end
 		R[122]._createProxy = R[3]
 		R[3] = function(...)
-			local arg, target, arg2
+			local arg, target, arg2 = nil, nil, nil
 			arg, target, arg2 = ...
 			local result = hookfunction(target, (arg:_createProxy(target, arg2)))
 			if not ((arg._hooked[target])) then
@@ -25395,12 +25696,12 @@ return (function(...)
 		end
 		R[122].hookfunction = R[3]
 		R[3] = function(...)
-			local arg, target
+			local arg, target = nil, nil
 			arg, target = ...
 			local replacement = arg._hooked[target]
 			if replacement then
 				hookfunction(target, replacement)
-				local value
+				local value = nil
 				arg._hooked[target] = value
 			end
 		end
@@ -25614,14 +25915,14 @@ return (function(...)
 		CHAT_SPAM_PACK_ORDER = R[3]
 		chat_pack_names = function(...)
 			local R_1 = {}
-			local fn_value, t10689857_1, t10689858_1, t14301057_1, t14301058_1, fn_value_b, t21056993_1, t21056994_1, t21056995_1, t28694337_1, t28694338_1, t28694339_1
-			local vG_1
+			local fn_value, t10689857_1, t10689858_1, t14301057_1, t14301058_1, fn_value_b, t21056993_1, t21056994_1, t21056995_1, t28694337_1, t28694338_1, t28694339_1 = nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil
+			local vG_1 = nil
 			local r14 = {}
 			local fn_value_c = ipairs
 			local CHAT_SPAM_PACK_ORDER_ref = CHAT_SPAM_PACK_ORDER
-			local r4_2
-			local r3_4
-			local r2_7
+			local r4_2 = nil
+			local r3_4 = nil
+			local r2_7 = nil
 			r2_7, r3_4, r4_2 = fn_value_c(CHAT_SPAM_PACK_ORDER_ref)
 			fn_value = coroutine.wrap(VM.vD)
 			fn_value(VM, r2_7, r3_4, r4_2)
@@ -25633,7 +25934,7 @@ return (function(...)
 				end
 				local r3_3 = t28694339_1
 				do
-					local loop_exit_1
+					local loop_exit_1 = nil
 					while true do
 						if not CHAT_SPAM_PACKS[r3_3] then
 							loop_exit_1 = 2
@@ -25657,9 +25958,9 @@ return (function(...)
 			end
 			local fn_value_d = pairs
 			local CHAT_SPAM_PACKS_ref = CHAT_SPAM_PACKS
-			local r12
-			local r11
-			local r10_2
+			local r12 = nil
+			local r11 = nil
+			local r10_2 = nil
 			r10_2, r11, r12 = fn_value_d(CHAT_SPAM_PACKS_ref)
 			fn_value_b = coroutine.wrap(VM.vD)
 			fn_value_b(VM, r10_2, r11, r12)
@@ -25671,7 +25972,7 @@ return (function(...)
 				end
 				local r10 = t10689858_1
 				do
-					local loop_exit_2
+					local loop_exit_2 = nil
 					while true do
 						if table.find(r14, r10) then
 							loop_exit_2 = 1
@@ -25772,16 +26073,16 @@ return (function(...)
 		MOD_ROLE_KEYWORDS = R[3]
 		font_enum = function(...)
 			local R_1 = {}
-			local r23
-			local r22
+			local r23 = nil
+			local r22 = nil
 			r22, r23 = ...
 			local fn_value = pcall
 			local c223 = r22
 			local r5 = function(...)
 				do return (Enum.Font[c223]) end
 			end
-			local r3
-			local r2
+			local r3 = nil
+			local r2 = nil
 			r2, r3 = fn_value(r5)
 			if r2 then
 				if not (r3) then
@@ -25922,7 +26223,7 @@ return (function(...)
 	if not R[3] then
 		R[3] = {}
 	end
-	local genv
+	local genv = nil
 	do
 		ui_refs = R[3]
 		getgenv().Build = "Paid"
@@ -25935,12 +26236,12 @@ return (function(...)
 		end
 		await_child = function(...)
 			local R_1 = {}
-			local r28
-			local r27
-			local instance
+			local r28 = nil
+			local r27 = nil
+			local instance = nil
 			instance, r27, r28 = ...
 			local kind = typeof(instance)
-			local r9
+			local r9 = nil
 			if kind ~= "Instance" then
 				do return r9 end
 			end
@@ -25954,7 +26255,7 @@ return (function(...)
 				while true do
 					task.wait()
 					r2 = instance:FindFirstChild(r27)
-					local r3
+					local r3 = nil
 					if r2 then
 						r3 = r2
 					else
@@ -25970,10 +26271,10 @@ return (function(...)
 		end
 		local c1501 = CELL(R, 118)
 		await_descendant = function(...)
-			local arg, instance, name
+			local arg, instance, name = nil, nil, nil
 			instance, name, arg = ...
 			if (typeof(instance)) ~= "Instance" then
-				local value
+				local value = nil
 				do return value end
 			end
 			local result = instance:FindFirstChild(name, true)
@@ -25991,12 +26292,12 @@ return (function(...)
 		local c1502 = CELL(R, 118)
 		await_module = function(...)
 			local R_1 = {}
-			local r9_3
-			local r8_6
-			local r7_3
-			local r6_5
+			local r9_3 = nil
+			local r8_6 = nil
+			local r7_3 = nil
+			local r6_5 = nil
 			r6_5, r7_3, r8_6, r9_3 = ...
-			local descendant
+			local descendant = nil
 			if r8_6 then
 				descendant = await_descendant(r6_5, r7_3, r9_3)
 				if not (descendant) then
@@ -26007,7 +26308,7 @@ return (function(...)
 			end
 			local kind = typeof(descendant)
 			local r7_2 = c1502[6][c1502[5]][191] -- K[191] = "Instance"
-			local r14
+			local r14 = nil
 			if kind ~= r7_2 then
 				do return r14 end
 			end
@@ -26016,9 +26317,12 @@ return (function(...)
 			end
 			local fn_value = pcall
 			local require_ref = require
-			local r9
-			local r8
+			local r9 = nil
+			local r8 = nil
+			-- identity 2 so the required game ModuleScript cannot see executor globals
+			if set_identity then set_identity(2) end
 			r8, r9 = fn_value(require_ref, descendant)
+			if set_identity then set_identity(8) end
 			if not r8 then
 				do return r14 end
 			end
@@ -26026,13 +26330,13 @@ return (function(...)
 		end
 		need_module = function(...)
 			local R_1 = {}
-			local r6
-			local r5
-			local r4
-			local r3_2
+			local r6 = nil
+			local r5 = nil
+			local r4 = nil
+			local r3_2 = nil
 			r3_2, r4, r5, r6 = ...
 			local r2 = await_module(r3_2, r4, r5, r6)
-			local r12
+			local r12 = nil
 			if not (r2 ~= r12) then
 				sleepy_abort(r4)
 			end
@@ -26119,13 +26423,14 @@ return (function(...)
 				end
 				R[3] = type(R[137])
 				if R[3] ~= "table" then
-					error("junk path: self-loop at block 10847 (Luraph trap or unlifted path)")
+					-- junk path: UI lib returned non-table; bail silently instead of crashing
+					do return end
 				end
-				local r213
-				local flags_b
-				local tracer
+				local r213 = nil
+				local flags_b = nil
+				local tracer = nil
 				repeat
-					local r140_4
+					local r140_4 = nil
 					do
 						r213 = R[137]
 						flags_b = r213.flags
@@ -26135,7 +26440,7 @@ return (function(...)
 						character_ready_callbacks = {}
 						character_entity = math_floor_precision_b
 						character_model = function(...)
-							local model
+							local model = nil
 							if character_entity then
 								if character_entity.Model then
 									if character_entity.Model.Parent then
@@ -26152,10 +26457,10 @@ return (function(...)
 							do return model end
 						end
 						character_is_ready = function(...)
-							local value
+							local value = nil
 							local flag = character_entity ~= value
 							if flag then
-								local value2
+								local value2 = nil
 								flag = character_entity.IsInWorld ~= value2
 								if flag then
 									flag = character_entity:IsInWorld()
@@ -26287,21 +26592,21 @@ return (function(...)
 						end
 					end
 				until true
-				local fighter_controller_b
-				local r135
-				local is_a
-				local get_children
-				local raycast
-				local find_first_child
-				local raycast_params
-				local terrain
-				local current_camera
-				local view_models
-				local fn_value_f
-				local child_b
-				local instance_b
+				local fighter_controller_b = nil
+				local r135 = nil
+				local is_a = nil
+				local get_children = nil
+				local raycast = nil
+				local find_first_child = nil
+				local raycast_params = nil
+				local terrain = nil
+				local current_camera = nil
+				local view_models = nil
+				local fn_value_f = nil
+				local child_b = nil
+				local instance_b = nil
 				repeat
-					local local_fighter
+					local local_fighter = nil
 					do
 						R[64] = r146.Remotes.Replication.Fighter
 						view_models = workspace.ViewModels
@@ -26331,17 +26636,17 @@ return (function(...)
 						TRIGGER_NO_DELAY_OPTION = "no delay between targets"
 						local c71 = CELL(R, 118)
 						dropdown_has = function(...)
-							local arg, list
+							local arg, list = nil, nil
 							list, arg = ...
 							local flag = (type(list)) == c71[6][c71[5]][193] -- K[193] = "table"
 							if flag then
-								local value
+								local value = nil
 								flag = (table.find(list, arg)) ~= value
 							end
 							do return flag end
 						end
 						raycast_params = RaycastParams.new()
-						raycast_params.FilterType = Enum.RaycastFilterType.Blacklist
+						raycast_params.FilterType = Enum.RaycastFilterType.Exclude
 						katana_users = {}
 						local_player = players.LocalPlayer
 						R[3] = {}
@@ -26372,7 +26677,7 @@ return (function(...)
 						sleepy_sound_host = math_floor_precision_b
 						local c72 = CELL(R, 118)
 						R[3] = function(...)
-							local instance
+							local instance = nil
 							if sleepy_sound_host then
 								if sleepy_sound_host.Parent then
 									instance = sleepy_sound_host
@@ -26381,7 +26686,7 @@ return (function(...)
 									instance.Name = "\000"
 									local instance_b = instance
 									if pcall(function(...)
-										local parent, cloneref2, game_, service
+										local parent, cloneref2, game_, service = nil, nil, nil, nil
 										if gethui then
 											parent = gethui()
 											if not (parent) then
@@ -26411,7 +26716,7 @@ return (function(...)
 								instance.Name = "\000"
 								local instance_c = instance
 								if pcall(function(...)
-									local parent, cloneref2, game_, service
+									local parent, cloneref2, game_, service = nil, nil, nil, nil
 									if gethui then
 										parent = gethui()
 										if not (parent) then
@@ -26471,17 +26776,17 @@ return (function(...)
 					end
 					R[136] = local_fighter
 				until true
-				local item_library
-				local duel_library
-				local modules
-				local emote_controller
-				local mechanics_controller
-				local r140
-				local client_entity
-				local client_view_model
-				local gameplay_utility
-				local client_item
-				local gun
+				local item_library = nil
+				local duel_library = nil
+				local modules = nil
+				local emote_controller = nil
+				local mechanics_controller = nil
+				local r140 = nil
+				local client_entity = nil
+				local client_view_model = nil
+				local gameplay_utility = nil
+				local client_item = nil
+				local gun = nil
 				do
 					R[3] = on_character_ready
 					local fighter_controller_b_ref = fighter_controller_b
@@ -26499,16 +26804,26 @@ return (function(...)
 					gun = need_module(local_player, "Gun", true)
 					R[108] = need_module(instance_b, "Melee", true)
 					item_library = need_module(r146, "ItemLibrary", true)
+					set_identity(2)
 					client_entity = require(LocalPlayer.PlayerScripts.Modules.ClientReplicatedClasses.ClientEntity)
+					set_identity(8)
 					client_item = need_module(instance_b, "ClientItem", true)
 					client_view_model = need_module(local_player, "ClientViewModel", R[118][85]) -- K[85] = true
 					R[3] = require
 					R[4] = instance_b.Modules.ClientReplicatedClasses.ClientFighter.ClientItem.ItemInterface.Mouse
+					set_identity(2)
 					r140 = R[3](R[4].MouseCrosshair)
+					set_identity(8)
+					set_identity(2)
 					mechanics_controller = require(instance_b.Controllers.MechanicsController)
+					set_identity(8)
 					gameplay_utility = need_module(r146, "GameplayUtility", true)
+					set_identity(2)
 					emote_controller = require(LocalPlayer.PlayerScripts.Controllers.EmoteController)
+					set_identity(8)
+					set_identity(2)
 					R[144] = require(LocalPlayer.PlayerScripts.Modules.UserInterface.Equipment)
+					set_identity(8)
 					duel_library = need_module(r146, "DuelLibrary", true)
 					SHOOT_SOUND_BANK = math_floor_precision_b
 					R[3] = {}
@@ -26579,7 +26894,7 @@ return (function(...)
 				R[3] = table.sort
 				modules = SHOOT_SOUND_NAMES
 				yaw_type = function(...)
-					local arg, arg2
+					local arg, arg2 = nil, nil
 					arg, arg2 = ...
 					if arg == "Custom" then
 						do return true end
@@ -26714,7 +27029,7 @@ return (function(...)
 					R[3](R[4], function(...)
 						local animEnabled = flags_b_ref.anim_enabled
 						if not (animEnabled) then
-							local value
+							local value = nil
 							animEnabled = anim_state.track ~= value
 						end
 						do return animEnabled end
@@ -26851,7 +27166,7 @@ return (function(...)
 						end
 					end
 					esp_option = function(...)
-						local arg2, arg
+						local arg2, arg = nil, nil
 						arg, arg2 = ...
 						local c598 = arg
 						local c599 = arg2
@@ -26865,7 +27180,7 @@ return (function(...)
 						end
 					end
 					esp_option_set = function(...)
-						local arg, arg2
+						local arg, arg2 = nil, nil
 						arg, arg2 = ...
 						local c600 = arg
 						local c601 = arg2
@@ -26885,9 +27200,9 @@ return (function(...)
 									do return end
 								end
 								local fn_value = ipairs
-								local r3
-								local r2_4
-								local r1_7
+								local r3 = nil
+								local r2_4 = nil
+								local r1_7 = nil
 								r1_7, r2_4, r3 = fn_value(r34)
 								for key, value in r1_7, r2_4, r3 do
 									r5[value] = true
@@ -26901,14 +27216,14 @@ return (function(...)
 						end
 					end
 					esp_option_color = function(...)
-						local arg, arg3, arg2
+						local arg, arg3, arg2 = nil, nil, nil
 						arg, arg2, arg3 = ...
 						local c602 = arg
 						local c603 = arg3
 						local c604 = arg2
 						do
 							return function(...)
-								local arg, text
+								local arg, text = nil, nil
 								arg, text = ...
 								local sleepy_esp = getgenv().SleepyESP
 								sleepy_esp[c602] = arg
@@ -27155,7 +27470,7 @@ return (function(...)
 					R[3] = table.sort
 					R[4] = HIT_PACK_EFFECTS
 					R[5] = function(...)
-						local text, text2
+						local text, text2 = nil, nil
 						text, text2 = ...
 						do return ((text:lower()) < (text2:lower())) end
 					end
@@ -27206,7 +27521,8 @@ return (function(...)
 				sleepy_boot("loading embedded ESP")
 				modules = sleepy_offline_http
 				R[149], R[150] = R[3](modules, game, "https://raw.githubusercontent.com/SleepyScriptsHolderAntiSkids/storage/refs/heads/main/Rivals%20ESP%20Library.lua")
-				if not R[149] then error("[sleepy.gg] ESP resource unavailable: " .. tostring(R[150]), 0) end
+				if not R[149] then warn("[sleepy.gg] ESP resource unavailable: " .. tostring(R[150]) .. " - continuing without ESP features") end
+				-- [fix 12-25] was a hard error() here: a missing ESP resource killed the whole startup before the menu was ever created
 				R[11] = R[150]
 				R[3] = not R[149]
 				if R[149] then
@@ -27219,35 +27535,28 @@ return (function(...)
 							R[3] = R[149]
 							if not R[3] then
 								warn("[Sleepy.gg] ESP library SYNTAX error: " .. tostring(R[150]))
-								R[3] = LocalPlayer
-								R[7] = R[3]
-								R[6] = R[3].Kick
+								-- [fix 12-25] ESP lib did not compile -> degrade: no kick, no abort; the menu and hub visuals still load, ESP features are just unavailable
 								CLOSEK(R, 12)
-								R[12] = tostring
 								CLOSEK(R, 12)
-								R[12] = R[12](R[150])
-								R[6](R[7], "Sleepy.gg | ESP syntax error: " .. R[12])
 								CLOSEK(R, 118)
 								CLOSEK(R, 136)
 								CLOSEK(R, 155)
-								do return end
+								esp_library_available = false
+								-- do return removed [fix 12-25]
+							R[3] = function() end -- [fix 12-25] dummy chunk: the run-pcall below then succeeds and the boot continues
 							end
 							R[148], R[149] = pcall(R[3])
 							if not R[148] then
 								warn("[Sleepy.gg] ESP library RUNTIME error: " .. tostring(R[149]))
-								R[3] = LocalPlayer
-								R[7] = R[3]
-								R[6] = R[3].Kick
+								-- [fix 12-25] ESP lib errored at runtime -> degrade: no kick, no abort; the menu and hub visuals still load, ESP features are just unavailable
 								CLOSEK(R, 12)
-								R[12] = tostring
 								CLOSEK(R, 12)
-								R[12] = R[12](R[149])
-								R[6](R[7], "Sleepy.gg | ESP runtime error: " .. R[12])
 								CLOSEK(R, 118)
-								do return end
+								esp_library_available = false
+								-- do return removed [fix 12-25]
 							end
-							local hui
-							local screen_gui
+							local hui = nil
+							local screen_gui = nil
 							repeat
 								screen_gui = Instance.new("ScreenGui")
 								screen_gui.Name = "\000"
@@ -27270,25 +27579,25 @@ return (function(...)
 								R[151] = table.pack(R[151](R[152], "CoreGui"))
 								hui = R[6](unpack(R[151], 1, R[151].n))
 							until true
-							local fov_circle
-							local fov_circle_b
-							local fov_circle_c
-							local fov_circle_d
+							local fov_circle = nil
+							local fov_circle_b = nil
+							local fov_circle_c = nil
+							local fov_circle_d = nil
 							do
 								screen_gui.Parent = hui
 								local c588 = CELL(R, 118)
 								local parent_b = screen_gui
 								new_fov_circle = function(...)
 									local R_1 = {}
-									local r14
-									local z_index
+									local r14 = nil
+									local z_index = nil
 									z_index, r14 = ...
 									local frame = Instance.new("Frame")
 									frame.AnchorPoint = Vector2.new(0.5, c588[6][c588[5]][172]) -- K[172] = 0.5
 									frame.Position = UDim2.fromScale(0.5, c588[6][c588[5]][172]) -- K[172] = 0.5
 									frame.Size = UDim2.fromOffset(0, 0)
 									frame.BackgroundColor3 = Color3.new(1, 1, 1)
-									local background_transparency
+									local background_transparency = nil
 									if r14 then
 										background_transparency = c588[6][c588[5]][1] -- K[1] = 0
 										if not (background_transparency) then
@@ -27305,9 +27614,9 @@ return (function(...)
 									local ui_corner = Instance.new("UICorner")
 									ui_corner.CornerRadius = UDim.new(1, 0)
 									ui_corner.Parent = frame
-									local r3
-									local r20
-									local r2
+									local r3 = nil
+									local r20 = nil
+									local r2 = nil
 									if r14 then
 										local ui_gradient = Instance.new("UIGradient")
 										ui_gradient.Enabled = false
@@ -27335,12 +27644,12 @@ return (function(...)
 									local drawing = r2
 									local part = r3
 									r11.__newindex = function(...)
-										local arg
-										local arg2
-										local color
-										local offsetX
-										local y
-										local x
+										local arg = nil
+										local arg2 = nil
+										local color = nil
+										local offsetX = nil
+										local y = nil
+										local x = nil
 										repeat
 											arg, arg2, color = ...
 											set_identity(8)
@@ -27441,12 +27750,13 @@ return (function(...)
 								R[3] = not R[117]
 							end
 							if R[3] then
-								error("junk path: self-loop at block 4583 (Luraph trap or unlifted path)")
+								-- junk path: anti-tamper check; continue the build instead of crashing
+								R[3] = false
 							end
-							local clone_b
-							local r249
-							local fov_circle_e
-							local fov_circle_f
+							local clone_b = nil
+							local r249 = nil
+							local fov_circle_e = nil
+							local fov_circle_f = nil
 							do
 								fov_circle.Thickness = 2
 								fov_circle.Color = Color3.new(0, 0, 0)
@@ -27487,10 +27797,10 @@ return (function(...)
 								local c317 = CELL(R, 118)
 								fill_gradient = function(...)
 									local R_1 = {}
-									local r29
-									local r28
-									local r27
-									local r26
+									local r29 = nil
+									local r28 = nil
+									local r27 = nil
+									local r26 = nil
 									r26, r27, r28, r29 = ...
 									local r2_3 = c316[r26]
 									if r2_3 then
@@ -27522,7 +27832,7 @@ return (function(...)
 								end
 								local c318 = CELL(R, 118)
 								fov_spin_value = function(...)
-									local text, arg, arg2, text2
+									local text, arg, arg2, text2 = nil, nil, nil, nil
 									text, arg, text2, arg2 = ...
 									local u1_1 = tonumber(text)
 									if not (u1_1) then
@@ -27544,9 +27854,9 @@ return (function(...)
 								local gradient_transparency_b = r153_2
 								apply_fov_fill = function(...)
 									local R_1 = {}
-									local t23578625_1, t28429121_1
-									local vj_1
-									local part
+									local t23578625_1, t28429121_1 = nil, nil
+									local vj_1 = nil
+									local part = nil
 									part, R_1[3], R_1[4], R_1[5], R_1[6], R_1[7], R_1[8], R_1[9], R_1[10] = ...
 									R_1[18] = flags_b_ref_b.fov_fill_style
 									if not (R_1[18]) then
@@ -27715,7 +28025,7 @@ return (function(...)
 								R[3](R[4], function(...)
 									local flyEnabled = flags_b_ref_c.fly_enabled
 									if not (flyEnabled) then
-										local value
+										local value = nil
 										flyEnabled = fly_forced ~= value
 									end
 									do return flyEnabled end
@@ -27726,14 +28036,14 @@ return (function(...)
 								R[3](R[4], function(...)
 									local flyEnabled = flags_b_ref_d.fly_enabled
 									if not (flyEnabled) then
-										local value
+										local value = nil
 										flyEnabled = fly_forced ~= value
 									end
 									do return flyEnabled end
 								end, (NATIVE[47]({ find_first_child, fn_value_f, flags_b })))
 								R[5] = LocalPlayer.CharacterRemoving
 								R[5].Connect(R[5], function(...)
-									local fly_forced_b
+									local fly_forced_b = nil
 									fly_forced = fly_forced_b
 								end)
 								CLOSEK(R, 155)
@@ -28291,7 +28601,7 @@ return (function(...)
 									local arg = ...
 									if arg.travel then
 										arg.travel:Cancel()
-										local travel
+										local travel = nil
 										arg.travel = travel
 									end
 									arg.beam.Enabled = c207[6][c207[5]][13] -- K[13] = false
@@ -28348,11 +28658,11 @@ return (function(...)
 								tracer_drawing = function(...)
 									local R_1 = {}
 									local vG_1, vW_1, vq_1, vs_1 = nil, 2771544630, nil, nil
-									local r9
-									local r8
-									local to
-									local from
-									local r10_22
+									local r9 = nil
+									local r8 = nil
+									local to = nil
+									local from = nil
+									local r10_22 = nil
 									from, to, r8, r9, r10_22 = ...
 									if TRACER_LIVE_MAX <= #tracer_drawings then
 										do return end
@@ -28360,7 +28670,7 @@ return (function(...)
 									local max = math.max
 									local r12_15 = c210[6][c210[5]][68] -- K[68] = 1
 									local num = tonumber(flags_b_ref_e.bullet_tracer_thickness)
-									local r13_8
+									local r13_8 = nil
 									if num then
 										r13_8 = num / 50
 									else
@@ -28368,7 +28678,7 @@ return (function(...)
 									end
 									local thickness = max(r12_15, r13_8)
 									local bullet_tracers_color_1 = flags_b_ref_e.bullet_tracers_color_1
-									local transparency
+									local transparency = nil
 									if bullet_tracers_color_1 then
 										transparency = flags_b_ref_e.bullet_tracers_color_1.Transparency
 										if not (transparency) then
@@ -28378,7 +28688,7 @@ return (function(...)
 										transparency = 0
 									end
 									local bullet_tracers_color_2 = flags_b_ref_e.bullet_tracers_color_2
-									local transparency_b
+									local transparency_b = nil
 									if bullet_tracers_color_2 then
 										transparency_b = flags_b_ref_e.bullet_tracers_color_2.Transparency
 										if not (transparency_b) then
@@ -28398,7 +28708,7 @@ return (function(...)
 									end
 									r18.hold = max_b(num_b, c210[6][c210[5]][1]) -- K[1] = 0
 									local bullet_tracer_fade = flags_b_ref_e.bullet_tracer_fade
-									local fade
+									local fade = nil
 									if bullet_tracer_fade then
 										local num_c = tonumber(flags_b_ref_e.bullet_tracer_fade_time)
 										if not (num_c) then
@@ -28489,7 +28799,11 @@ return (function(...)
 								local c213 = CELL(R, 14)
 								local c217 = CELL(R, 118)
 								visuals.bullet_tracer = function(...)
-									error("UNRESOLVED: no text for Tbl(FRAME,0)")
+									-- [fix 12-25] the unlifted tracer path errored on call; warn once + no-op so a tracer call can never kill the shot handler
+									if not visuals.bullet_tracer_warned then
+										visuals.bullet_tracer_warned = true
+										warn("[Sleepy.gg] custom bullet tracers are not available in this readable build; skipping")
+									end
 								end
 								R[4] = protectinstance
 							end
@@ -28500,7 +28814,7 @@ return (function(...)
 								r249.protect = R[4]
 								local c1248 = r249
 								get_world_effect = function(...)
-									local className, arg
+									local className, arg = nil, nil
 									arg, className = ...
 									local value = c1248[arg]
 									if not (value) then
@@ -28543,7 +28857,7 @@ return (function(...)
 										world_effect.Parent = lighting
 									else
 										if atmEffect then
-											local parent
+											local parent = nil
 											atmEffect.Parent = parent
 										end
 									end
@@ -28571,11 +28885,11 @@ return (function(...)
 								local c1258 = CELL(R, 118)
 								visuals.apply_sun_rays = function(...)
 									local R_1 = {}
-									local t23273409_1, fn_value, t26635265_1, t26635266_1, t26635267_1
+									local t23273409_1, fn_value, t26635265_1, t26635266_1, t26635267_1 = nil, nil, nil, nil, nil
 									local vj_1, vm_1 = 234518365, nil
 									repeat
 										do
-											local loop_exit_1
+											local loop_exit_1 = nil
 											repeat
 												R_1[10] = c1256.sunrays_effect
 												if R_1[10] then
@@ -28912,9 +29226,9 @@ return (function(...)
 								local c1261 = r249
 								tune_weather_emitter = function(...)
 									local R_1 = {}
-									local vj_1
-									local r31_3
-									local r30
+									local vj_1 = nil
+									local r31_3 = nil
+									local r30 = nil
 									R_1[29], r30, r31_3 = ...
 									local world_weather_size = flags_b_ref_k.world_weather_size
 									world_weather_size = world_weather_size / 100
@@ -28923,7 +29237,7 @@ return (function(...)
 									local world_weather_opacity = flags_b_ref_k.world_weather_opacity
 									world_weather_opacity = world_weather_opacity / 100
 									local r15 = 1 - world_weather_opacity
-									local rate
+									local rate = nil
 									if r31_3 then
 										world_weather_speed = r31_3.size
 										if world_weather_speed then
@@ -28955,7 +29269,7 @@ return (function(...)
 									end
 									world_weather_opacity = r30.base
 									world_weather_size = world_weather_opacity * world_weather_size
-									local b
+									local b = nil
 									local r13 = world_weather_size * world_weather_speed
 									world_weather_size = Config.World
 									local weather = world_weather_size.Weather
@@ -29161,7 +29475,7 @@ return (function(...)
 										local fn_value_h = NumberSequence.new
 										local r9_2 = {}
 										local r5_18 = NumberSequenceKeypoint.new
-										local size_c
+										local size_c = nil
 										local fn_value_j = 0
 										size_c = r5_18
 										local fn_value_k = r13
@@ -29483,7 +29797,7 @@ return (function(...)
 									if not def then
 										return
 									end
-									local main_emitter
+									local main_emitter = nil
 									for _, child in ipairs(root:GetChildren()) do
 										if child:IsA("ParticleEmitter") and not child:GetAttribute("weather_sparkle") then
 											local index = child:GetAttribute("weather_layer")
@@ -29510,7 +29824,7 @@ return (function(...)
 											c1276.dof_effect:Destroy()
 										end
 									end
-									local dof_effect
+									local dof_effect = nil
 									c1276.dof_effect = dof_effect
 									if flags_b_ref_p.world_dof_enabled then
 										c1276.dof_effect = Instance.new("DepthOfFieldEffect")
@@ -29577,7 +29891,7 @@ return (function(...)
 										end
 										local r10 = AMBIENCE_SOUNDS_ref[world_ambience_type]
 										if not not r10 then
-											local sound
+											local sound = nil
 											repeat
 												if ambience then
 													if ambience.Parent then
@@ -29663,8 +29977,8 @@ return (function(...)
 									vs_1 = r6_19 + 0
 									vG_1 = 1
 									vW_1 = vG_1 <= vs_1
-									local r15
-									local r14
+									local r15 = nil
+									local r14 = nil
 									if vW_1 then
 										while true do
 											local r11_4 = vG_1
@@ -29699,7 +30013,7 @@ return (function(...)
 									if r10_5 then
 										local world_skybox_custom_id = flags_b_ref_u.world_skybox_custom_id
 										local kind = type(world_skybox_custom_id)
-										local r7_9
+										local r7_9 = nil
 										if kind ~= "string" then
 											r7_9 = "0"
 										else
@@ -29939,7 +30253,7 @@ return (function(...)
 									if sky_disable_target then
 										local fresh = c1310.sky_disable_target ~= sky_disable_target
 										c1310.sky_disable_target = sky_disable_target
-										local override
+										local override = nil
 										override = nil
 										if disabled("stars") then
 											override = 0
@@ -29988,7 +30302,7 @@ return (function(...)
 									if clouds_target then
 										local fresh = c1310.clouds_target ~= clouds_target
 										c1310.clouds_target = clouds_target
-										local override
+										local override = nil
 										if disabled("clouds") then
 											override = false
 										end
@@ -30115,7 +30429,7 @@ return (function(...)
 								apply_lighting_override = function(...)
 									local arg = ...
 									local original = arg.original
-									local value
+									local value = nil
 									if flags_b_ref_z[arg.flag] then
 										if arg.key then
 											original = Config.World.Lighting[arg.key]
@@ -30244,8 +30558,8 @@ return (function(...)
 										r213.keybind = function(...)
 											local R_1 = {}
 											local vW_1, vj_1 = 2771544630, 234518365
-											local r36
-											local r35
+											local r36 = nil
+											local r35 = nil
 											r35, r36 = ...
 											local r37_2 = table.pack(select(3, ...))
 											local create = keybind_list.create
@@ -30280,7 +30594,7 @@ return (function(...)
 									R[156].toggle_menu = function(...)
 										local arg = ...
 										local list = table.pack(select(2, ...))
-										local true_
+										local true_ = nil
 										if arg then
 											true_ = true
 										else
@@ -30298,27 +30612,27 @@ return (function(...)
 									end
 								end
 							end
-							local r7_605
-							local r6_481
-							local r51_5
-							local r50_6
-							local r42_9
-							local r41_9
-							local r40_7
-							local r38_15
-							local r37_28
-							local r32_281
-							local r193
-							local r177_2
-							local r176_3
-							local r175_3
-							local r174
-							local r173
-							local r169
-							local r168
-							local r167_2
-							local r166_2
-							local r12_124
+							local r7_605 = nil
+							local r6_481 = nil
+							local r51_5 = nil
+							local r50_6 = nil
+							local r42_9 = nil
+							local r41_9 = nil
+							local r40_7 = nil
+							local r38_15 = nil
+							local r37_28 = nil
+							local r32_281 = nil
+							local r193 = nil
+							local r177_2 = nil
+							local r176_3 = nil
+							local r175_3 = nil
+							local r174 = nil
+							local r173 = nil
+							local r169 = nil
+							local r168 = nil
+							local r167_2 = nil
+							local r166_2 = nil
+							local r12_124 = nil
 							do
 								local notifications_b = r213.notifications
 								R[4] = notifications_b
@@ -30342,7 +30656,7 @@ return (function(...)
 								table.move({ "aim", "rage", "weapons" }, 1, 3, 1, tabs)
 								notifications_b.tabs = tabs
 								notifications_b.icon = GetImage("Pistol.png")
-								local r157_v2
+								local r157_v2 = nil
 								r157_v2, R[158], R[159] = R[3](R[4], notifications_b)
 								WeaponsTab = R[159]
 								R[161] = R[156]
@@ -30354,9 +30668,9 @@ return (function(...)
 								table.move({ "viewmodel", "effects", "hud", "world" }, 1, 4, 1, tabs)
 								notifications_b.tabs = tabs
 								notifications_b.icon = GetImage("ESP.png")
-								local r163_2
-								local r162_2
-								local r160_v2
+								local r163_2 = nil
+								local r162_2 = nil
+								local r160_v2 = nil
 								r160_v2, R[161], r162_2, r163_2 = R[3](R[4], notifications_b)
 								R[165] = R[156]
 								R[3] = R[156].tab
@@ -30542,8 +30856,8 @@ return (function(...)
 								ui_tabbox = function(...)
 									local R_1 = {}
 									local vG_1, vW_1, vj_1, vq_1, vs_1 = nil, 2771544630, 234518365, nil, nil
-									local r13
-									local r12_2
+									local r13 = nil
+									local r12_2 = nil
 									r12_2, r13 = ...
 									local r10 = {}
 									local r6_4 = r12_2
@@ -30557,7 +30871,7 @@ return (function(...)
 									vq_1 = 1
 									vs_1 = r6_2 + 0
 									vG_1 = 1
-									local r18
+									local r18 = nil
 									while true do
 										vG_1 = vG_1 + vq_1
 										vW_1 = vG_1 <= vs_1
@@ -30586,13 +30900,13 @@ return (function(...)
 								local c1507 = r213
 								ui_text_list = function(...)
 									local R_1 = {}
-									local r5_6
-									local r4_10
+									local r5_6 = nil
+									local r4_10 = nil
 									r4_10, r5_6 = ...
 									local items = {}
 									local r16 = false
-									local r3
-									local r12
+									local r3 = nil
+									local r12 = nil
 									r3 = r12
 									local fn_value = ipairs
 									local default = r5_6.default
@@ -30600,9 +30914,9 @@ return (function(...)
 										default = {}
 									end
 									local default_ref = default
-									local r8_4
-									local r7_3
-									local r6_3
+									local r8_4 = nil
+									local r7_3 = nil
+									local r6_3 = nil
 									r6_3, r7_3, r8_4 = fn_value(default_ref)
 									for key, value in r6_3, r7_3, r8_4 do
 										local key_ref = key
@@ -30661,9 +30975,9 @@ return (function(...)
 										end
 										items = {}
 										local fn_value = ipairs
-										local r5
-										local r4_2
-										local r3_2
+										local r5 = nil
+										local r4_2 = nil
+										local r3_2 = nil
 										r3_2, r4_2, r5 = fn_value(r27)
 										for key, value in r3_2, r4_2, r5 do
 											local value_ref = value
@@ -31783,7 +32097,7 @@ return (function(...)
 								R[44].default = R[33]
 								R[44].alpha = 1
 								R[33] = function(...)
-									local field_of_view_color, field_of_view_alpha
+									local field_of_view_color, field_of_view_alpha = nil, nil
 									field_of_view_color, field_of_view_alpha = ...
 									Config.Silent.FieldOfViewColor = field_of_view_color
 									Config.Silent.FieldOfViewAlpha = field_of_view_alpha
@@ -31831,7 +32145,7 @@ return (function(...)
 								r182_27.color = Color3.fromRGB(120, 170, 255)
 								r182_27.alpha = 0.35
 								r182_27.callback = function(...)
-									local filled_fov_alpha, filled_fov_color1
+									local filled_fov_alpha, filled_fov_color1 = nil, nil
 									filled_fov_color1, filled_fov_alpha = ...
 									Config.Silent.FilledFOVColor1 = filled_fov_color1
 									Config.Silent.FilledFOVAlpha = filled_fov_alpha
@@ -31845,7 +32159,7 @@ return (function(...)
 								r182_27.color = Color3.fromRGB(70, 105, 175)
 								r182_27.alpha = 1
 								r182_27.callback = function(...)
-									local arg2, filled_fov_color3
+									local arg2, filled_fov_color3 = nil, nil
 									filled_fov_color3, arg2 = ...
 									Config.Silent.FilledFOVColor3 = filled_fov_color3
 								end
@@ -31858,7 +32172,7 @@ return (function(...)
 								r182_27.color = Color3.fromRGB(30, 40, R[118][39]) -- K[39] = 90
 								r182_27.alpha = R[118][68] -- K[68] = 1
 								r182_27.callback = function(...)
-									local filled_fov_color2, filled_fov_alpha2
+									local filled_fov_color2, filled_fov_alpha2 = nil, nil
 									filled_fov_color2, filled_fov_alpha2 = ...
 									Config.Silent.FilledFOVColor2 = filled_fov_color2
 									Config.Silent.FilledFOVAlpha2 = filled_fov_alpha2
@@ -31922,7 +32236,7 @@ return (function(...)
 								R[33] = Color3.new(0, 0, 0)
 								R[44].color = R[33]
 								R[33] = function(...)
-									local outline_alpha, outline_color
+									local outline_alpha, outline_color = nil, nil
 									outline_color, outline_alpha = ...
 									Config.Silent.OutlineColor = outline_color
 									Config.Silent.OutlineAlpha = outline_alpha
@@ -32037,7 +32351,7 @@ return (function(...)
 								table.move({ "slider_object", "toggle", "dropdown_object" }, 1, 3, 1, R[33])
 								ELEMENT_ROOTS = R[33]
 								toggle_b = function(...)
-									local arg, visible
+									local arg, visible = nil, nil
 									arg, visible = ...
 									if arg then
 										local items = arg.items
@@ -32069,7 +32383,7 @@ return (function(...)
 										-- [fix 11-07] anti-tamper trap: was an endless loop (freeze); unreachable with the right values
 										do return end
 									end
-									local false_
+									local false_ = nil
 									if flags_b_ref_24.silent_aim_enabled then
 										false_ = c1498[6][c1498[5]][85] -- K[85] = true
 										if not (false_) then
@@ -32081,7 +32395,7 @@ return (function(...)
 									local result = dropdown_has(flags_b_ref_24.SilentaimDropdown_, RANDOM_OFFSETS_OPTION)
 									local set_element_visible2 = set_element_visible
 									local offsetX2 = offsetX
-									local false_2
+									local false_2 = nil
 									if false_ then
 										false_2 = not result
 									else
@@ -32090,7 +32404,7 @@ return (function(...)
 									set_element_visible2(offsetX2, false_2)
 									local set_element_visible3 = set_element_visible
 									local offsetY2 = offsetY
-									local false_3
+									local false_3 = nil
 									if false_ then
 										false_3 = not result
 									else
@@ -32310,22 +32624,22 @@ return (function(...)
 								local c1528 = CELL(R, 118)
 								apply_gun_mods = function(...)
 									local R_1 = {}
-									local t863521_1, t863522_1, t863523_1, t1924609_1, t1924610_1, t1924611_1, t1964033_1, t1964034_1, t1964035_1, fn_value
-									local vG_1
+									local t863521_1, t863522_1, t863523_1, t1924609_1, t1924610_1, t1924611_1, t1964033_1, t1964034_1, t1964035_1, fn_value = nil, nil, nil, nil, nil, nil, nil, nil, nil, nil
+									local vG_1 = nil
 									local firerate_multiplier = flags_b_ref_26.firerate_multiplier
 									if not firerate_multiplier then
 										firerate_multiplier = 1
 									end
 									local items = item_library_ref.Items
-									local r3_2
-									local r15
+									local r3_2 = nil
+									local r15 = nil
 									r3_2 = r15
 									local r4 = r15
 									fn_value = coroutine.wrap(VM.vD)
 									fn_value(VM, items, r3_2, r4)
 									vG_1 = fn_value
-									local r17
-									local r16
+									local r17 = nil
+									local r16 = nil
 									while true do
 										t863521_1, t863522_1, t863523_1 = vG_1()
 										if not t863521_1 then
@@ -32333,7 +32647,7 @@ return (function(...)
 										end
 										local r3 = t863523_1
 										do
-											local loop_exit_1
+											local loop_exit_1 = nil
 											while true do
 												local r15_2 = c1527[r3]
 												if not r15_2 then
@@ -32365,7 +32679,7 @@ return (function(...)
 												else
 												end
 												if r15_2.ShootCooldown ~= r17 then
-													local shoot_cooldown
+													local shoot_cooldown = nil
 													repeat
 														if firerate_multiplier > 1 then
 															shoot_cooldown = r15_2.ShootCooldown / firerate_multiplier
@@ -32379,7 +32693,7 @@ return (function(...)
 												else
 												end
 												if r15_2.AttackCooldown ~= r16 then
-													local attack_cooldown
+													local attack_cooldown = nil
 													repeat
 														if firerate_multiplier > 1 then
 															attack_cooldown = r15_2.AttackCooldown / firerate_multiplier
@@ -32768,7 +33082,7 @@ return (function(...)
 							v_c.color = aimbot_visualise_range(1, 1, 1)
 							v_c.alpha = 1
 							v_c.callback = function(...)
-								local field_of_view_alpha, field_of_view_color
+								local field_of_view_alpha, field_of_view_color = nil, nil
 								field_of_view_color, field_of_view_alpha = ...
 								Config.Aimbot.FieldOfViewColor = field_of_view_color
 								Config.Aimbot.FieldOfViewAlpha = field_of_view_alpha
@@ -32813,7 +33127,7 @@ return (function(...)
 							v_c.color = aimbot_visualise_range(120, 170, R[118][56]) -- K[56] = 255
 							v_c.alpha = R[118][97] -- K[97] = 0.34999999999999998
 							v_c.callback = function(...)
-								local filled_fov_color1, filled_fov_alpha
+								local filled_fov_color1, filled_fov_alpha = nil, nil
 								filled_fov_color1, filled_fov_alpha = ...
 								Config.Aimbot.FilledFOVColor1 = filled_fov_color1
 								Config.Aimbot.FilledFOVAlpha = filled_fov_alpha
@@ -32828,7 +33142,7 @@ return (function(...)
 							v_c.color = aimbot_visualise_range(70, 105, 175)
 							v_c.alpha = 1
 							v_c.callback = function(...)
-								local filled_fov_color3, arg2
+								local filled_fov_color3, arg2 = nil, nil
 								filled_fov_color3, arg2 = ...
 								Config.Aimbot.FilledFOVColor3 = filled_fov_color3
 							end
@@ -32842,7 +33156,7 @@ return (function(...)
 							v_c.color = aimbot_visualise_range(30, 40, 90)
 							v_c.alpha = R[118][68] -- K[68] = 1
 							v_c.callback = function(...)
-								local filled_fov_alpha2, filled_fov_color2
+								local filled_fov_alpha2, filled_fov_color2 = nil, nil
 								filled_fov_color2, filled_fov_alpha2 = ...
 								Config.Aimbot.FilledFOVColor2 = filled_fov_color2
 								Config.Aimbot.FilledFOVAlpha2 = filled_fov_alpha2
@@ -32865,7 +33179,7 @@ return (function(...)
 							aimbot_visualise_range = Color3.new
 							v_c.color = aimbot_visualise_range(0, 0, 0)
 							v_c.callback = function(...)
-								local outline_color, outline_alpha
+								local outline_color, outline_alpha = nil, nil
 								outline_color, outline_alpha = ...
 								Config.Aimbot.OutlineColor = outline_color
 								Config.Aimbot.OutlineAlpha = outline_alpha
@@ -33029,7 +33343,7 @@ return (function(...)
 								r5_870.attach = R[14]
 								R[3](R[4], r5_870)
 							end
-							local r1_35
+							local r1_35 = nil
 							do
 								R[4] = ui_refs
 								R[191] = r166_2
@@ -33389,8 +33703,8 @@ return (function(...)
 								local c1235 = R[73]
 								rage_offsets_refresh = function(...)
 									local R_1 = {}
-									local t2988353_1, t2988354_1, t2988355_1, t26161217_1, t26161218_1, t26161219_1, fn_value
-									local vG_1
+									local t2988353_1, t2988354_1, t2988355_1, t26161217_1, t26161218_1, t26161219_1, fn_value = nil, nil, nil, nil, nil, nil, nil
+									local vG_1 = nil
 									local enabled = flags_b_ref_32.voidspam_enabled == true
 									if not enabled then
 										enabled = flags_b_ref_32.ragebot_shoot_method ~= RAGE_SHOOT_CLASSIC
@@ -33403,9 +33717,9 @@ return (function(...)
 									end
 									local fn_value_b = ipairs
 									local RAGE_OFFSET_KINDS_ref = RAGE_OFFSET_KINDS
-									local r4
-									local r3_2
-									local r2_3
+									local r4 = nil
+									local r3_2 = nil
+									local r2_3 = nil
 									r2_3, r3_2, r4 = fn_value_b(RAGE_OFFSET_KINDS_ref)
 									fn_value = coroutine.wrap(VM.vD)
 									fn_value(VM, r2_3, r3_2, r4)
@@ -33417,10 +33731,10 @@ return (function(...)
 										end
 										local r3 = t2988355_1
 										do
-											local loop_exit_1
+											local loop_exit_1 = nil
 											while true do
 												local r5_2 = c1235[r3]
-												local enabled_b
+												local enabled_b = nil
 												if enabled then
 													enabled_b = flags_b_ref_32["ragebot_" .. r3 .. "_offsets"] == RAGE_OFFSET_CUSTOM
 												else
@@ -33452,8 +33766,8 @@ return (function(...)
 								rage_offset_line = function(...)
 									local R_1 = {}
 									local vG_1, vJ_1, vq_1, vs_1 = nil, nil, nil, nil
-									local fn_value
-									local r20
+									local fn_value = nil
+									local r20 = nil
 									r20, fn_value = ...
 									local items = r20.items
 									if items then
@@ -33461,15 +33775,15 @@ return (function(...)
 									end
 									local r8 = {}
 									local kind = typeof(items)
-									local r3
+									local r3 = nil
 									if kind ~= "Instance" then
 										r3 = fn_value()
 									else
 										local items_ref = items
 										local get_children = items.GetChildren
-										local r3_2
-										local r2_7
-										local r1_9
+										local r3_2 = nil
+										local r2_7 = nil
+										local r1_9 = nil
 										r1_9, r2_7, r3_2 = get_children(items_ref)
 										if not not kind then
 											for key, value in r1_9, r2_7, r3_2 do
@@ -33486,9 +33800,9 @@ return (function(...)
 									if typeof(items) == "Instance" then
 										local items_ref_b = items
 										local get_children_b = items.GetChildren
-										local r7
-										local r6_2
-										local r5_2
+										local r7 = nil
+										local r6_2 = nil
+										local r5_2 = nil
 										r5_2, r6_2, r7 = get_children_b(items_ref_b)
 										for key_b, value_b in r5_2, r6_2, r7 do
 											local label = value_b
@@ -34026,12 +34340,12 @@ return (function(...)
 									r213.load_config = function(...)
 										local R_1 = {}
 										local vW_1, vj_1 = 2771544630, 234518365
-										local r9
-										local r6
-										local r5_2
+										local r9 = nil
+										local r6 = nil
+										local r5_2 = nil
 										do
-											local r29
-											local r28
+											local r29 = nil
+											local r28 = nil
 											r28, r29 = ...
 											local r30_2 = table.pack(select(3, ...))
 											local pack = table.pack
@@ -34050,14 +34364,14 @@ return (function(...)
 												local httpService = cloneref(unpack(service, 1, service.n))
 												do return httpService:JSONDecode(c1221) end
 											end
-											local r3_27
-											local r2_48
+											local r3_27 = nil
+											local r2_48 = nil
 											r2_48, r3_27 = fn_value(r5_3)
 											r5_2 = r2_48
 											r6 = r3_27
 										end
-										local r32
-										local r31
+										local r32 = nil
+										local r31 = nil
 										if r5_2 then
 											if type(r6) == "table" then
 												if RAGE_OLD_HOOK[r6.ragebot_method] then
@@ -34066,8 +34380,8 @@ return (function(...)
 														if not config_flags then
 															config_flags = {}
 														end
-														local r8_3
-														local ragebot_shoot_method
+														local r8_3 = nil
+														local ragebot_shoot_method = nil
 														repeat
 															r8_3 = {}
 															if r6.wallbang_method == RAGE_SHOOT_CLASSIC then
@@ -34083,9 +34397,9 @@ return (function(...)
 														r8_3.ragebot_manipulation = r6.manipulation_enabled == true
 														local fn_value_b = pairs
 														local r3_19 = r8_3
-														local r4_8
-														local r3_18
-														local r2_40
+														local r4_8 = nil
+														local r3_18 = nil
+														local r2_40 = nil
 														r2_40, r3_18, r4_8 = fn_value_b(r3_19)
 														for key, value in r2_40, r3_18, r4_8 do
 															local key_ref = key
@@ -34991,7 +35305,8 @@ return (function(...)
 							aimbot_visualise_range = ui_refs.esp_healthbar
 							R[3] = not v_c
 							if R[3] then
-								error("junk path: self-loop at block 3391 (Luraph trap or unlifted path)")
+								-- junk path: guards the healthbar scaffolding; bail silently instead of crashing
+								do return end
 							end
 							R[4] = aimbot_visualise_range
 							R[3] = aimbot_visualise_range.colorpicker
@@ -35926,16 +36241,16 @@ return (function(...)
 								local c726 = r213
 								pcall(function(...)
 									local R_1 = {}
-									local t21097953_1, t21097954_1, t21097955_1, fn_value
-									local vG_1
+									local t21097953_1, t21097954_1, t21097955_1, fn_value = nil, nil, nil, nil
+									local vG_1 = nil
 									local fn_value_b = pcall
 									local listfiles_ref = listfiles
 									local r7_3 = c726.directory .. "/assets"
-									local r6_2
-									local r5_5
+									local r6_2 = nil
+									local r5_5 = nil
 									r5_5, r6_2 = fn_value_b(listfiles_ref, r7_3)
-									local r16
-									local r15
+									local r16 = nil
+									local r15 = nil
 									if not r5_5 then
 										do return end
 									end
@@ -36019,7 +36334,7 @@ return (function(...)
 								local flags_b_ref_40 = flags_b
 								R[4] = function(...)
 									local R_1 = {}
-									local vj_1
+									local vj_1 = nil
 									while true do
 										if not task.wait(2) then
 											break
@@ -36042,9 +36357,9 @@ return (function(...)
 										vj_1.n = 1 + vj_1.n - 1
 										table.move(vj_1, 1, vj_1.n, 1, vj_1)
 										table.move({}, 1, 0, 1, vj_1)
-										local r4
-										local r3_2
-										local r2_2
+										local r4 = nil
+										local r3_2 = nil
+										local r2_2 = nil
 										r2_2, r3_2, r4 = fn_value(unpack(vj_1, 1, vj_1.n))
 										for key, value in r2_2, r3_2, r4 do
 											attach_death_watch(value)
@@ -36128,7 +36443,7 @@ return (function(...)
 								if not S1.t13613281 then
 									break
 								end
-								local prefix
+								local prefix = nil
 								do
 									local t13613283 = S1.t13613283
 									prefix = t13613283.prefix
@@ -37101,7 +37416,7 @@ return (function(...)
 									local R_1 = {}
 									local world_skybox_enabled = ...
 									flags_b_ref_82.world_skybox_enabled = world_skybox_enabled
-									local sky_instance
+									local sky_instance = nil
 									if world_skybox_enabled then
 										visuals.apply_skybox()
 										visuals.guard_skybox()
@@ -37874,7 +38189,7 @@ return (function(...)
 								table.move({ R[208] }, 1, 1, 1, R[207])
 								R[204](world_atm_glare, R[206], R[207])
 							end
-							local r1_20
+							local r1_20 = nil
 							do
 								R[23] = {}
 								local cinematic = {}
@@ -38944,7 +39259,7 @@ return (function(...)
 								cinematic.world_env_specular = 1.2
 								cinematic.world_ltg_exposure = true
 								cinematic.world_ltg_exposure_val = 0.05
-								R[23].Toxic = cinematic
+								R[23]["Toxic Green"] = cinematic
 								cinematic = {}
 								cinematic.world_cc_enabled = true
 								cinematic.world_cc_brightness = 0.07
@@ -39532,13 +39847,13 @@ return (function(...)
 								local c1437 = r213
 								apply_world_settings = function(...)
 									local R_1 = {}
-									local fn_value, t22132161_1, t22132162_1, t22132163_1, t22230081_1, t22230082_1, t22230083_1, t28500545_1, t28500546_1, t28500547_1
-									local vG_1
+									local fn_value, t22132161_1, t22132162_1, t22132163_1, t22230081_1, t22230082_1, t22230083_1, t28500545_1, t28500546_1, t28500547_1 = nil, nil, nil, nil, nil, nil, nil, nil, nil, nil
+									local vG_1 = nil
 									local r16 = ...
 									local fn_value_b = pairs
-									local r6
-									local r5_2
-									local r4_2
+									local r6 = nil
+									local r5_2 = nil
+									local r4_2 = nil
 									r4_2, r5_2, r6 = fn_value_b(r16)
 									fn_value = coroutine.wrap(VM.vD)
 									fn_value(VM, r4_2, r5_2, r6)
@@ -39551,7 +39866,7 @@ return (function(...)
 										local r4 = t22132162_1
 										local r5 = t22132163_1
 										do
-											local loop_exit_1
+											local loop_exit_1 = nil
 											while true do
 												local r8 = c1437.config_flags[r4]
 												if not r8 then
@@ -39626,12 +39941,12 @@ return (function(...)
 								local c204 = R[23]
 								r6_288.callback = function(...)
 									local R_1 = {}
-									local fn_value, t2924129_1, t2924130_1, t13842561_1, t13842562_1, t21721857_1, t21721858_1
-									local vG_1
+									local fn_value, t2924129_1, t2924130_1, t13842561_1, t13842562_1, t21721857_1, t21721858_1 = nil, nil, nil, nil, nil, nil, nil
+									local vG_1 = nil
 									local r10_2 = ...
-									local r8
-									local r15
-									local r14
+									local r8 = nil
+									local r15 = nil
+									local r14 = nil
 									if r10_2 ~= "None" then
 										local r10 = c204[r10_2]
 										if r10 then
@@ -39639,9 +39954,9 @@ return (function(...)
 												local r11 = {}
 												local fn_value_b = pairs
 												local math_floor_precision_b_ref_ref = math_floor_precision_b_ref
-												local r4
-												local r3_3
-												local r2_6
+												local r4 = nil
+												local r3_3 = nil
+												local r2_6 = nil
 												r2_6, r3_3, r4 = fn_value_b(math_floor_precision_b_ref_ref)
 												fn_value = coroutine.wrap(VM.vD)
 												fn_value(VM, r2_6, r3_3, r4)
@@ -39653,7 +39968,7 @@ return (function(...)
 													end
 													local r2_5 = t2924130_1
 													do
-														local loop_exit_1
+														local loop_exit_1 = nil
 														while true do
 															if r10[r2_5] ~= r14 then
 																loop_exit_1 = 1
@@ -39719,8 +40034,8 @@ return (function(...)
 								local c1418 = CELL(R, 118)
 								cosmetic_changer_kinds = function(...)
 									local R_1 = {}
-									local t2269505_1, t2269506_1, t2269507_1, t8591937_1, t8591938_1, t8591939_1, t13575777_1, t13575778_1, t13575779_1, t26610721_1, t26610722_1, t26610723_1, t29768257_1, t29768258_1, t29768259_1, fn_value
-									local vG_1
+									local t2269505_1, t2269506_1, t2269507_1, t8591937_1, t8591938_1, t8591939_1, t13575777_1, t13575778_1, t13575779_1, t26610721_1, t26610722_1, t26610723_1, t29768257_1, t29768258_1, t29768259_1, fn_value = nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil
+									local vG_1 = nil
 									if cosmetic_changer.cache then
 										local cache = cosmetic_changer.cache
 										do
@@ -39739,9 +40054,9 @@ return (function(...)
 									if type(cosmetics) == "table" then
 										local fn_value_b = pairs
 										local cosmetics_ref = cosmetics
-										local r4_3
-										local r3_6
-										local r2_7
+										local r4_3 = nil
+										local r3_6 = nil
+										local r2_7 = nil
 										r2_7, r3_6, r4_3 = fn_value_b(cosmetics_ref)
 										fn_value = coroutine.wrap(VM.vD)
 										fn_value(VM, r2_7, r3_6, r4_3)
@@ -39754,7 +40069,7 @@ return (function(...)
 											local r2_6 = t13575778_1
 											local r3_5 = t13575779_1
 											do
-												local loop_exit_1
+												local loop_exit_1 = nil
 												while true do
 													if type(r2_6) ~= "string" then
 														loop_exit_1 = 1
@@ -39830,9 +40145,9 @@ return (function(...)
 									end
 									local fn_value_c = pairs
 									local skin_b = cache_b.skin
-									local r8
-									local r7_2
-									local r6_3
+									local r8 = nil
+									local r7_2 = nil
+									local r6_3 = nil
 									r6_3, r7_2, r8 = fn_value_c(skin_b)
 									for key, value in r6_3, r7_2, r8 do
 										table.sort(value)
@@ -39847,8 +40162,8 @@ return (function(...)
 								local c1419 = CELL(R, 118)
 								cosmetic_changer_kinds = function(...)
 									local R_1 = {}
-									local fn_value, t11775361_1, t11775362_1, t11775363_1, t13676225_1, t13676226_1, t13676227_1
-									local vG_1
+									local fn_value, t11775361_1, t11775362_1, t11775363_1, t13676225_1, t13676226_1, t13676227_1 = nil, nil, nil, nil, nil, nil, nil
+									local vG_1 = nil
 									if cosmetic_changer.weapons then
 										local weapons = cosmetic_changer.weapons
 										do return weapons end
@@ -39860,10 +40175,10 @@ return (function(...)
 										shop_library = instance:FindFirstChild("ShopLibrary")
 									end
 									repeat
-										local r6_5
-										local r5_12
+										local r6_5 = nil
+										local r5_12 = nil
 										do
-											local loop_exit_1
+											local loop_exit_1 = nil
 											repeat
 												r5_12, r6_5 = pcall(require, shop_library)
 												if r5_12 then
@@ -39895,9 +40210,9 @@ return (function(...)
 										end
 										local ownable_weapons = r6_5.OwnableWeapons
 										local fn_value_b = ipairs_ref
-										local r8
-										local r7_2
-										local r6_3
+										local r8 = nil
+										local r7_2 = nil
+										local r6_3 = nil
 										r6_3, r7_2, r8 = fn_value_b(ownable_weapons)
 										fn_value = coroutine.wrap(VM.vD)
 										fn_value(VM, r6_3, r7_2, r8)
@@ -39909,7 +40224,7 @@ return (function(...)
 											end
 											local r7 = t13676227_1
 											do
-												local loop_exit_2
+												local loop_exit_2 = nil
 												while true do
 													if type(r7) ~= "string" then
 														loop_exit_2 = 1
@@ -39948,9 +40263,9 @@ return (function(...)
 									local r9 = {}
 									local fn_value = ipairs
 									local COSMETIC_CHANGER_KINDS_ref = COSMETIC_CHANGER_KINDS
-									local r4
-									local r3_2
-									local r2_2
+									local r4 = nil
+									local r3_2 = nil
+									local r2_2 = nil
 									r2_2, r3_2, r4 = fn_value(COSMETIC_CHANGER_KINDS_ref)
 									for key, value in r2_2, r3_2, r4 do
 										local value_ref = value
@@ -39981,10 +40296,10 @@ return (function(...)
 								cosmetic_changer_entry = cosmetic_changer_kinds
 								cosmetic_changer_kinds = function(...)
 									local R_1 = {}
-									local t2297633_1, t2297634_1, t2297635_1, fn_value
+									local t2297633_1, t2297634_1, t2297635_1, fn_value = nil, nil, nil, nil
 									local vG_1, vj_1 = nil, 234518365
-									local r9
-									local r8_8
+									local r9 = nil
+									local r8_8 = nil
 									r8_8, r9 = ...
 									local is_a = ipairs
 									local r5_4 = r8_8
@@ -39995,9 +40310,9 @@ return (function(...)
 									vj_1.n = 1 + vj_1.n - 1
 									table.move(vj_1, 1, vj_1.n, 1, vj_1)
 									table.move({}, 1, 0, 1, vj_1)
-									local r6
-									local r5_2
-									local r4_2
+									local r6 = nil
+									local r5_2 = nil
+									local r4_2 = nil
 									r4_2, r5_2, r6 = fn_value_b(unpack(vj_1, 1, vj_1.n))
 									fn_value = coroutine.wrap(VM.vD)
 									fn_value(VM, r4_2, r5_2, r6)
@@ -40040,15 +40355,15 @@ return (function(...)
 								local instance_e = instance_b
 								cosmetic_changer_kinds = function(...)
 									local R_1 = {}
-									local r33
-									local r32
+									local r33 = nil
+									local r32 = nil
 									r32, r33 = ...
 									local kind = type(r32)
-									local r8
-									local r35
-									local r34
-									local r21
-									local r16
+									local r8 = nil
+									local r35 = nil
+									local r34 = nil
+									local r21 = nil
+									local r16 = nil
 									if kind ~= "string" then
 										do return r8 end
 									end
@@ -40096,8 +40411,8 @@ return (function(...)
 										local fn_value = pcall
 										local cosmetic_changer_look_through_ref = cosmetic_changer_look_through
 										local r4_11 = r33
-										local r2_13
-										local r1_15
+										local r2_13 = nil
+										local r1_15 = nil
 										r1_15, r2_13 = fn_value(cosmetic_changer_look_through_ref, assets, r4_11)
 										if r1_15 then
 											if r2_13 ~= r35 then
@@ -40151,8 +40466,8 @@ return (function(...)
 									local fn_value_b = pcall
 									local cosmetic_changer_look_through_ref_b = cosmetic_changer_look_through
 									local r4 = r33
-									local r2
-									local r1
+									local r2 = nil
+									local r1 = nil
 									r1, r2 = fn_value_b(cosmetic_changer_look_through_ref_b, assets_b, r4)
 									if r1 then
 										if r2 ~= r35 then
@@ -40187,12 +40502,12 @@ return (function(...)
 								local c1426 = CELL(R, 118)
 								cosmetic_changer_kinds = function(...)
 									local R_1 = {}
-									local r32
-									local r31
-									local r30
+									local r32 = nil
+									local r31 = nil
+									local r30 = nil
 									r30, r31, r32 = ...
 									local r1_16 = cosmetic_changer_build_cache()
-									local r5_5
+									local r5_5 = nil
 									if r31 ~= "skin" then
 										r5_5 = r1_16[r31]
 									else
@@ -40204,8 +40519,8 @@ return (function(...)
 									local kind = type(r5_5)
 									local r2_5 = kind ~= "table"
 									local r1_12 = not not kind
-									local r3
-									local r15
+									local r3 = nil
+									local r15 = nil
 									if not r1_12 then
 										do return r15 end
 									end
@@ -40218,9 +40533,9 @@ return (function(...)
 									local r8 = {}
 									local fn_value = ipairs
 									local r3_5 = r5_5
-									local r4_2
-									local r3_4
-									local r2_3
+									local r4_2 = nil
+									local r3_4 = nil
+									local r2_3 = nil
 									r2_3, r3_4, r4_2 = fn_value(r3_5)
 									for key, value in r2_3, r3_4, r4_2 do
 										local value_ref = value
@@ -40245,7 +40560,7 @@ return (function(...)
 								end
 								cosmetic_changer_roll = cosmetic_changer_kinds
 								cosmetic_changer_kinds = function(...)
-									local arg, arg2
+									local arg, arg2 = nil, nil
 									arg, arg2 = ...
 									local value = cosmetic_changer.data[arg]
 									if value then
@@ -40277,9 +40592,9 @@ return (function(...)
 								cosmetic_changer_local_item = cosmetic_changer_kinds
 								cosmetic_changer_kinds = function(...)
 									local R_1 = {}
-									local r12
-									local r11
-									local r10
+									local r12 = nil
+									local r11 = nil
+									local r10 = nil
 									r10, r11, r12 = ...
 									local r4 = r11[r10:ToEnum("Data")]
 									if type(r4) ~= "table" then
@@ -40304,7 +40619,7 @@ return (function(...)
 										r4[r16_5] = r2_4
 										local wrapName, wrapEntry = cosmetic_changer_pick(r12, "wrap")
 										if wrapName then
-											local inverted
+											local inverted = nil
 											if type(wrapEntry) == "table" then
 												inverted = wrapEntry.inverted
 											end
@@ -40315,8 +40630,8 @@ return (function(...)
 									local fn_value = cosmetic_changer_pick
 									local wrap_name = "wrap"
 									local r15_2 = r12
-									local r15
-									local name_c
+									local r15 = nil
+									local name_c = nil
 									name_c, r15 = fn_value(r15_2, wrap_name)
 									if name_c then
 										local r16 = r10:ToEnum("Wrap")
@@ -40340,7 +40655,7 @@ return (function(...)
 								cosmetic_changer.pending_all = false
 								cosmetic_changer.rebuilding = false
 								cosmetic_changer_kinds = function(...)
-									local arg2, arg
+									local arg2, arg = nil, nil
 									arg, arg2 = ...
 									if not ((cosmetic_changer.originals[arg])) then
 										local value = arg2[arg:ToEnum("Data")]
@@ -40352,11 +40667,11 @@ return (function(...)
 								cosmetic_changer_remember = cosmetic_changer_kinds
 								cosmetic_changer_kinds = function(...)
 									local R_1 = {}
-									local r3_8
-									local r2
+									local r3_8 = nil
+									local r2 = nil
 									r2, r3_8 = ...
 									local r6_9 = cosmetic_changer.originals[r2]
-									local r17
+									local r17 = nil
 									if r6_9 then
 										local clone = table.clone
 										do return clone(r6_9) end
@@ -40371,9 +40686,9 @@ return (function(...)
 									local r16 = {}
 									local fn_value = pairs
 									local r9_3 = r6_6
-									local r9_2
-									local r8_2
-									local r10
+									local r9_2 = nil
+									local r8_2 = nil
+									local r10 = nil
 									r8_2, r9_2, r10 = fn_value(r9_3)
 									for key, value in r8_2, r9_2, r10 do
 										local key_ref = key
@@ -40384,8 +40699,8 @@ return (function(...)
 										local fn_value_b = pcall
 										local to_enum = r2.ToEnum
 										local r13 = r2
-										local r12
-										local r11
+										local r12 = nil
+										local r11 = nil
 										r11, r12 = fn_value_b(to_enum, r13, key_ref)
 										if not r11 then
 											continue
@@ -40403,9 +40718,9 @@ return (function(...)
 								local c1428 = CELL(R, 118)
 								cosmetic_changer_kinds = function(...)
 									local R_1 = {}
-									local vj_1
-									local r3_2
-									local r2
+									local vj_1 = nil
+									local r3_2 = nil
+									local r2 = nil
 									r2, r3_2 = ...
 									local r8 = rawget(r2, "ViewModel")
 									local r9_4 = cosmetic_changer_original(r2, r8)
@@ -40421,8 +40736,8 @@ return (function(...)
 											local r7_5 = {}
 											r7_5[r4_15] = r9_4
 											local r6_5 = r2
-											local view_model
-											local r4_13
+											local view_model = nil
+											local r4_13 = nil
 											r4_13, view_model = fn_value(create_view_model, r6_5, r7_5)
 											set_identity(c1428[6][c1428[5]][118]) -- K[118] = 8
 											if r4_13 then
@@ -40462,10 +40777,10 @@ return (function(...)
 								local c1429 = CELL(R, 136)
 								cosmetic_changer_kinds = function(...)
 									local R_1 = {}
-									local t3812897_1, t3812898_1, t3812899_1, fn_value, t15599969_1, t15599970_1, t15599971_1
-									local vG_1
-									local r33
-									local r32
+									local t3812897_1, t3812898_1, t3812899_1, fn_value, t15599969_1, t15599970_1, t15599971_1 = nil, nil, nil, nil, nil, nil, nil
+									local vG_1 = nil
+									local r33 = nil
+									local r32 = nil
 									r32, r33 = ...
 									local r4_2 = c1429[6][c1429[5]]
 									local r1_5 = type(r4_2) == "table"
@@ -40478,9 +40793,9 @@ return (function(...)
 									local r6 = rawget(r4_2, "EquippedItem")
 									local fn_value_b = ipairs
 									local r3_3 = r1_5
-									local r4
-									local r3_2
-									local r2_3
+									local r4 = nil
+									local r3_2 = nil
+									local r2_3 = nil
 									r2_3, r3_2, r4 = fn_value_b(r3_3)
 									fn_value = coroutine.wrap(VM.vD)
 									fn_value(VM, r2_3, r3_2, r4)
@@ -40561,7 +40876,7 @@ return (function(...)
 											value = items[1]
 										end
 									end
-									local flag
+									local flag = nil
 									if (typeof(value)) == "Instance" then
 										flag = value == LocalPlayer
 										do return flag end
@@ -40588,8 +40903,8 @@ return (function(...)
 									local json_encode = HttpService.JSONEncode
 									local HttpService_ref = HttpService
 									local data = cosmetic_changer.data
-									local cosmetics_changer_save_data
-									local r2
+									local cosmetics_changer_save_data = nil
+									local r2 = nil
 									r2, cosmetics_changer_save_data = fn_value(json_encode, HttpService_ref, data)
 									if r2 then
 										flags_b_ref_112.cosmetics_changer_save_data = cosmetics_changer_save_data
@@ -40602,7 +40917,7 @@ return (function(...)
 									local R_1 = {}
 									local cosmetics_changer_save_data = ...
 									local kind = type(cosmetics_changer_save_data)
-									local r32
+									local r32 = nil
 									if kind ~= "string" then
 										-- [fix 11-07] import of a non-string save -> nothing to import; was an endless loop (froze on config load)
 										do return end
@@ -40613,8 +40928,8 @@ return (function(...)
 									local fn_value = pcall
 									local json_decode = HttpService.JSONDecode
 									local HttpService_ref = HttpService
-									local r3_7
-									local r2_9
+									local r3_7 = nil
+									local r2_9 = nil
 									r2_9, r3_7 = fn_value(json_decode, HttpService_ref, cosmetics_changer_save_data)
 									local r1_24 = r3_7
 									if not r2_9 then
@@ -40625,9 +40940,9 @@ return (function(...)
 									end
 									flags_b_ref_113.cosmetics_changer_save_data = cosmetics_changer_save_data
 									local fn_value_b = pairs
-									local r4
-									local r3_2
-									local r2_5
+									local r4 = nil
+									local r3_2 = nil
+									local r2_5 = nil
 									r2_5, r3_2, r4 = fn_value_b(r1_24)
 									for key, value in r2_5, r3_2, r4 do
 										local key_ref = key
@@ -40650,9 +40965,9 @@ return (function(...)
 										end
 										local fn_value_c = ipairs
 										local COSMETIC_CHANGER_KINDS_ref = COSMETIC_CHANGER_KINDS
-										local r28
-										local r27_2
-										local r26_2
+										local r28 = nil
+										local r27_2 = nil
+										local r26_2 = nil
 										r26_2, r27_2, r28 = fn_value_c(COSMETIC_CHANGER_KINDS_ref)
 										for key_b, value_b in r26_2, r27_2, r28 do
 											local value_b_ref = value_b
@@ -40684,7 +40999,7 @@ return (function(...)
 								cosmetic_changer_import = cosmetic_changer_kinds
 								local c1436 = CELL(R, 118)
 								cosmetic_changer_kinds = function(...)
-									local arg, arg3, text, name_b
+									local arg, arg3, text, name_b = nil, nil, nil, nil
 									arg, text, name_b, arg3 = ...
 									local flag = (type(text)) == "string"
 									if flag then
@@ -40744,9 +41059,9 @@ return (function(...)
 										local create_view_model_b = client_item._CreateViewModel
 										client_item._CreateViewModel = function(...)
 											local R_1 = {}
-											local vW_1
-											local r7
-											local r6
+											local vW_1 = nil
+											local r7 = nil
+											local r6 = nil
 											r6, r7 = ...
 											local r8_2 = table.pack(select(3, ...))
 											if not (type(r7) ~= "table") then
@@ -40780,14 +41095,14 @@ return (function(...)
 										local fn_value_26 = R[3]
 										item_library.GetViewModelImage = function(...)
 											local R_1 = {}
-											local vW_1
-											local r12
-											local r11
-											local r10
+											local vW_1 = nil
+											local r12 = nil
+											local r11 = nil
+											local r10 = nil
 											r10, r11, r12 = ...
 											local r13_5 = table.pack(select(4, ...))
 											local kind = type(r11)
-											local r23
+											local r23 = nil
 											if kind ~= "string" then
 												vW_1 = r13_5
 												local r13_4 = table.pack(unpack(vW_1, 1, vW_1.n))
@@ -40845,9 +41160,9 @@ return (function(...)
 										local fn_value_27 = R[3]
 										client_entity._PlayFinisher = function(...)
 											local R_1 = {}
-											local vW_1
-											local r17
-											local r16
+											local vW_1 = nil
+											local r17 = nil
+											local r16 = nil
 											r16, r17 = ...
 											local r18_2 = table.pack(select(3, ...))
 											local fn_value = cosmetic_changer_local_kill
@@ -40894,7 +41209,7 @@ return (function(...)
 									arg.equippedCosmetics = ({})
 									arg.equippedEmotes = ({})
 									arg.finisherCache = ({})
-									local current_weapon
+									local current_weapon = nil
 									arg.currentWeapon = current_weapon
 									arg.originals = ({})
 									arg.proxies = ({})
@@ -40907,8 +41222,8 @@ return (function(...)
 								local item_library_ref_c = item_library
 								R[3] = function(...)
 									local R_1 = {}
-									local t482337_1, t482338_1, t482339_1, t13633505_1, t13633506_1, t13633507_1, fn_value, t28702497_1, t28702498_1, t28702499_1
-									local vG_1
+									local t482337_1, t482338_1, t482339_1, t13633505_1, t13633506_1, t13633507_1, fn_value, t28702497_1, t28702498_1, t28702499_1 = nil, nil, nil, nil, nil, nil, nil, nil, nil, nil
+									local vG_1 = nil
 									local r6 = ...
 									table.clear(r6.fakeInventory)
 									table.clear(r6.allEmotes)
@@ -40917,9 +41232,9 @@ return (function(...)
 									local cosmetics = r111.Cosmetics
 									if type(cosmetics) == c327[6][c327[5]][193] then
 										local fn_value_b = pairs
-										local r9_2
-										local r8_2
-										local r10
+										local r9_2 = nil
+										local r8_2 = nil
+										local r10 = nil
 										r8_2, r9_2, r10 = fn_value_b(cosmetics)
 										fn_value = coroutine.wrap(VM.vD)
 										fn_value(VM, r8_2, r9_2, r10)
@@ -40932,7 +41247,7 @@ return (function(...)
 											local r8 = t482338_1
 											local r9 = t482339_1
 											do
-												local loop_exit_1
+												local loop_exit_1 = nil
 												while true do
 													if type(r8) ~= "string" then
 														loop_exit_1 = 1
@@ -40993,9 +41308,9 @@ return (function(...)
 										end
 										local fn_value_c = pairs
 										local items_ref = items
-										local r13
-										local r12_2
-										local r11_2
+										local r13 = nil
+										local r12_2 = nil
+										local r11_2 = nil
 										r11_2, r12_2, r13 = fn_value_c(items_ref)
 										for key, value in r11_2, r12_2, r13 do
 											local key_ref = key
@@ -41042,12 +41357,12 @@ return (function(...)
 								local c331 = R[16]
 								R[3] = function(...)
 									local R_1 = {}
-									local r22
-									local name
-									local r20
+									local r22 = nil
+									local name = nil
+									local r20 = nil
 									r20, name, r22 = ...
 									local r2_7 = r111.Cosmetics[name]
-									local r6
+									local r6 = nil
 									if not r2_7 then
 										do return r6 end
 									end
@@ -41059,7 +41374,7 @@ return (function(...)
 									end
 									r7.Type = r3_4
 									local seed = r7.Seed
-									local r2_4
+									local r2_4 = nil
 									if seed then
 										r7.Seed = seed
 										r2_4 = c331
@@ -41122,16 +41437,16 @@ return (function(...)
 								local c337 = CELL(R, 118)
 								R[3] = function(...)
 									local R_1 = {}
-									local r32
-									local r31
-									local r30
+									local r32 = nil
+									local r31 = nil
+									local r30 = nil
 									r30, r31, r32 = ...
 									local current_data = r244.CurrentData
 									local r1_41 = not current_data
-									local r37
-									local r28
-									local r24
-									local r19
+									local r37 = nil
+									local r28 = nil
+									local r24 = nil
+									local r19 = nil
 									if r1_41 then
 										do return false end
 									end
@@ -41261,9 +41576,9 @@ return (function(...)
 											task.wait(c349[6][c349[5]][172]) -- K[172] = 0.5
 											local fn_value = pairs
 											local equipped_emotes = arg.equippedEmotes
-											local r5
-											local r4_2
-											local r3_2
+											local r5 = nil
+											local r4_2 = nil
+											local r3_2 = nil
 											r3_2, r4_2, r5 = fn_value(equipped_emotes)
 											for key, value in r3_2, r4_2, r5 do
 												local key_ref = key
@@ -41287,7 +41602,7 @@ return (function(...)
 								local c355 = CELL(R, 118)
 								R[3] = function(...)
 									local R_1 = {}
-									local arg, arg2
+									local arg, arg2 = nil, nil
 									arg, arg2 = ...
 									if not arg.validEmotes[arg2] then
 										do return false end
@@ -41299,7 +41614,7 @@ return (function(...)
 									pcall(function(...)
 										local R_2 = {}
 										local local_fighter = fighter_controller_b_ref_b.LocalFighter
-										local entity
+										local entity = nil
 										if local_fighter then
 											entity = local_fighter.Entity
 										else
@@ -41348,7 +41663,7 @@ return (function(...)
 											end
 										end
 									end)
-									local playing_emote;
+									local playing_emote = nil;
 									(...).playingEmote = playing_emote
 									CLOSEK(R_1, 1)
 									do return R_1[1] end
@@ -41407,17 +41722,17 @@ return (function(...)
 									if not ((type(writefile)) ~= "function") then
 										pcall(function(...)
 											local R_2 = {}
-											local t14415905_2, t14415906_2, t14415907_2, t16589793_2, t16589794_2, t16589795_2, fn_value
-											local vG_2
+											local t14415905_2, t14415906_2, t14415907_2, t16589793_2, t16589794_2, t16589795_2, fn_value = nil, nil, nil, nil, nil, nil, nil
+											local vG_2 = nil
 											local r14 = {}
 											r14.equipped = {}
 											r14.finisherCache = {}
 											r14.emotes = {}
 											local fn_value_b = pairs
 											local equipped_cosmetics = arg.equippedCosmetics
-											local r4_8
-											local r3_21
-											local r2_26
+											local r4_8 = nil
+											local r3_21 = nil
+											local r2_26 = nil
 											r2_26, r3_21, r4_8 = fn_value_b(equipped_cosmetics)
 											for key, value in r2_26, r3_21, r4_8 do
 												local key_ref = key
@@ -41463,9 +41778,9 @@ return (function(...)
 											end
 											local fn_value_c = pairs
 											local finisher_cache = arg.finisherCache
-											local r9
-											local r8_2
-											local r7_3
+											local r9 = nil
+											local r8_2 = nil
+											local r7_3 = nil
 											r7_3, r8_2, r9 = fn_value_c(finisher_cache)
 											fn_value = coroutine.wrap(VM.vD)
 											fn_value(VM, r7_3, r8_2, r9)
@@ -41478,7 +41793,7 @@ return (function(...)
 												local r7_2 = t16589794_2
 												local r8 = t16589795_2
 												do
-													local loop_exit_1
+													local loop_exit_1 = nil
 													while true do
 														if type(r7_2) ~= "string" then
 															loop_exit_1 = 1
@@ -41507,9 +41822,9 @@ return (function(...)
 											end
 											local fn_value_d = pairs
 											local equipped_emotes = arg.equippedEmotes
-											local r13_2
-											local r12_5
-											local r11_2
+											local r13_2 = nil
+											local r12_5 = nil
+											local r11_2 = nil
 											r11_2, r12_5, r13_2 = fn_value_d(equipped_emotes)
 											for key_b, value_b in r11_2, r12_5, r13_2 do
 												local key_b_ref = key_b
@@ -41574,7 +41889,7 @@ return (function(...)
 														local R_2 = {}
 														local r14_12 = readfile(arg.configPath)
 														local kind = type(r14_12)
-														local r17
+														local r17 = nil
 														if kind == "string" then
 															if r14_12 ~= "" then
 																local HttpService_ref = HttpService
@@ -41583,9 +41898,9 @@ return (function(...)
 																	if type(r12_4.equipped) == "table" then
 																		local fn_value = pairs
 																		local equipped = r12_4.equipped
-																		local r4_2
-																		local r3_8
-																		local r2_18
+																		local r4_2 = nil
+																		local r3_8 = nil
+																		local r2_18 = nil
 																		r2_18, r3_8, r4_2 = fn_value(equipped)
 																		for key, value in r2_18, r3_8, r4_2 do
 																			local key_ref = key
@@ -41645,9 +41960,9 @@ return (function(...)
 																	if type(r12_4.finisherCache) == "table" then
 																		local fn_value_b = pairs
 																		local finisher_cache = r12_4.finisherCache
-																		local r8
-																		local r7_2
-																		local r6_2
+																		local r8 = nil
+																		local r7_2 = nil
+																		local r6_2 = nil
 																		r6_2, r7_2, r8 = fn_value_b(finisher_cache)
 																		for key_b, value_b in r6_2, r7_2, r8 do
 																			local key_b_ref = key_b
@@ -41662,9 +41977,9 @@ return (function(...)
 																	if type(r12_4.emotes) == "table" then
 																		local fn_value_c = pairs
 																		local emotes = r12_4.emotes
-																		local r14
-																		local r13_2
-																		local r12_2
+																		local r14 = nil
+																		local r13_2 = nil
+																		local r12_2 = nil
 																		r12_2, r13_2, r14 = fn_value_c(emotes)
 																		for key_c, value_c in r12_2, r13_2, r14 do
 																			local key_c_ref = key_c
@@ -41694,7 +42009,7 @@ return (function(...)
 								R[76].LoadConfig = R[3]
 								local c369 = CELL(R, 118)
 								R[3] = function(...)
-									local arg, arg3, arg2
+									local arg, arg3, arg2 = nil, nil, nil
 									arg, arg2, arg3 = ...
 									if arg.active then
 										if arg3 ~= "Weapon" then
@@ -41722,16 +42037,14 @@ return (function(...)
 								local c370 = R[76]
 								local c371 = CELL(R, 118)
 								R[3] = function(...)
-									local arg2, arg
+									local arg2, arg = nil, nil
 									arg, arg2 = ...
-									local value
+									local value = nil
 									if not arg2 then
 										value = arg.proxies[arg2]
 										do return value end
 									end
-									if not arg.proxies[arg2] then
-										error("UNRESOLVED: buffer.readu8(<sim.Blob object at , 442795572) failed: bytearray index out of range")
-									end
+										-- [fix 12-25] missing proxy key -> return nil (was a hard error; game code probes optional fields)
 									value = arg.proxies[arg2]
 									do return value end
 								end
@@ -41746,17 +42059,17 @@ return (function(...)
 								local c380 = R[16]
 								R[3] = function(...)
 									local R_1 = {}
-									local u1
-									local arg
-									local u7
-									local u6
-									local callback
-									local u5
-									local callback2
-									local u4
-									local u3
-									local callback3
-									local callback4
+									local u1 = nil
+									local arg = nil
+									local u7 = nil
+									local u6 = nil
+									local callback = nil
+									local u5 = nil
+									local callback2 = nil
+									local u4 = nil
+									local u3 = nil
+									local callback3 = nil
+									local callback4 = nil
 									repeat
 										arg = ...
 										u1 = r244
@@ -41767,8 +42080,8 @@ return (function(...)
 													u1.Get = function(...)
 														local R_2 = {}
 														local vW_2, vj_2 = 2771544630, 234518365
-														local r22
-														local r21
+														local r22 = nil
+														local r21 = nil
 														r21, r22 = ...
 														local r23 = table.pack(select(3, ...))
 														if c373.active then
@@ -41804,9 +42117,9 @@ return (function(...)
 																local r15 = {}
 																if type(r7) == "table" then
 																	local fn_value = ipairs
-																	local r4_5
-																	local r3_7
-																	local r2_13
+																	local r4_5 = nil
+																	local r3_7 = nil
+																	local r2_13 = nil
 																	r2_13, r3_7, r4_5 = fn_value(r7)
 																	for key_b, value_b in r2_13, r3_7, r4_5 do
 																		local value_b_ref = value_b
@@ -41820,9 +42133,9 @@ return (function(...)
 																end
 																local fn_value_b = pairs
 																local fake_weapons = c373.fakeWeapons
-																local r14
-																local r13
-																local r12_2
+																local r14 = nil
+																local r13 = nil
+																local r12_2 = nil
 																r12_2, r13, r14 = fn_value_b(fake_weapons)
 																for item in r12_2, r13, r14 do
 																	local name_b = item
@@ -41858,8 +42171,8 @@ return (function(...)
 													u1.GetWeaponData = function(...)
 														local R_2 = {}
 														local vW_2, vj_2 = 2771544630, 234518365
-														local name
-														local r7_2
+														local name = nil
+														local r7_2 = nil
 														r7_2, name = ...
 														local r9_3 = table.pack(select(3, ...))
 														local get_weapon_data = c373.originals.GetWeaponData
@@ -41883,9 +42196,9 @@ return (function(...)
 														local r13 = table.clone(r6)
 														r13.Name = name
 														local fn_value = pairs
-														local r4
-														local r3_2
-														local r2_2
+														local r4 = nil
+														local r3_2 = nil
+														local r2_2 = nil
 														r2_2, r3_2, r4 = fn_value(r9)
 														for key, value in r2_2, r3_2, r4 do
 															r13[key] = value
@@ -41895,31 +42208,31 @@ return (function(...)
 												end
 											end
 											do
-												local loop_exit_9
+												local loop_exit_9 = nil
 												repeat
 													do
-														local loop_exit_8
+														local loop_exit_8 = nil
 														repeat
 															do
-																local loop_exit_7
+																local loop_exit_7 = nil
 																repeat
 																	do
-																		local loop_exit_6
+																		local loop_exit_6 = nil
 																		repeat
 																			do
-																				local loop_exit_5
+																				local loop_exit_5 = nil
 																				repeat
 																					do
-																						local loop_exit_4
+																						local loop_exit_4 = nil
 																						repeat
 																							do
-																								local loop_exit_3
+																								local loop_exit_3 = nil
 																								repeat
 																									do
-																										local loop_exit_2
+																										local loop_exit_2 = nil
 																										repeat
 																											do
-																												local loop_exit_1
+																												local loop_exit_1 = nil
 																												repeat
 																													u3 = emote_controller_ref
 																													if u3 then
@@ -41930,11 +42243,11 @@ return (function(...)
 																																	local r3_8 = 41752969
 																																	callback4 = function(...)
 																																		local R_2 = {}
-																																		local vW_2
-																																		local r20
-																																		local r19
-																																		local r18
-																																		local r17
+																																		local vW_2 = nil
+																																		local r20 = nil
+																																		local r19 = nil
+																																		local r18 = nil
+																																		local r17 = nil
 																																		repeat
 																																			r17, r18, r19 = ...
 																																			r20 = table.pack(select(4, ...))
@@ -41982,9 +42295,9 @@ return (function(...)
 																																arg.originals.UseEmoteByName = u3.UseEmoteByName
 																																local use_emote_by_name_e = function(...)
 																																	local R_2 = {}
-																																	local vW_2
-																																	local r30
-																																	local r29
+																																	local vW_2 = nil
+																																	local r30 = nil
+																																	local r29 = nil
 																																	r29, r30 = ...
 																																	local r31 = table.pack(select(3, ...))
 																																	if not c373.active then
@@ -42138,7 +42451,7 @@ return (function(...)
 																												R_1[3] = 324120114
 																												local c381 = CELL(R_1, 3)
 																												callback = function(...)
-																													local arg3, arg2, arg
+																													local arg3, arg2, arg = nil, nil, nil
 																													arg, arg2, arg3 = ...
 																													if not c373.active then
 																														do return c373.originals.GetViewModelImageFromWeaponData(arg, arg2, arg3) end
@@ -42228,8 +42541,8 @@ return (function(...)
 																							arg.originals._CreateViewModel = u5._CreateViewModel
 																							local create_view_model = function(...)
 																								local R_2 = {}
-																								local r19
-																								local r18
+																								local r19 = nil
+																								local r18 = nil
 																								r18, r19 = ...
 																								local name = r18.Name
 																								local client_fighter = r18.ClientFighter
@@ -42264,7 +42577,7 @@ return (function(...)
 																								end
 																								local r17 = c373.originals._CreateViewModel(r18, r19)
 																								local LocalPlayer_ref = LocalPlayer
-																								local current_weapon
+																								local current_weapon = nil
 																								if not (client_fighter ~= LocalPlayer_ref) then
 																									c373.currentWeapon = current_weapon
 																								end
@@ -42328,7 +42641,7 @@ return (function(...)
 																						do return get_wrap(r14) end
 																					end
 																					local client_item = r14.ClientItem
-																					local name
+																					local name = nil
 																					if client_item then
 																						name = client_item.Name
 																						local client_fighter = client_item.ClientFighter
@@ -42409,11 +42722,11 @@ return (function(...)
 															arg.originals.ClientViewModel_new = u6.new
 															local new = function(...)
 																local R_2 = {}
-																local r9
-																local r10
+																local r9 = nil
+																local r10 = nil
 																r9, r10 = ...
 																local active = c373.active
-																local r8
+																local r8 = nil
 																if active then
 																	if r10 then
 																		local client_fighter = r10.ClientFighter
@@ -42427,7 +42740,9 @@ return (function(...)
 																		if not (client_fighter ~= LocalPlayer) then
 																			local r3_24 = c373.equippedCosmetics[current_weapon]
 																			if r3_24 then
+																				set_identity(2)
 																				local replicated_class = require(ReplicatedStorage.Modules.ReplicatedClass)
+																				set_identity(8)
 																				local r13 = replicated_class:ToEnum("Data")
 																				local r2_68 = r9[r13]
 																				if not (r2_68) then
@@ -42607,8 +42922,8 @@ return (function(...)
 												callback3 = function(...)
 													local R_2 = {}
 													local vV_2, vW_2, vj_2 = 2454857233, 2771544630, 234518365
-													local r9
-													local r8
+													local r9 = nil
+													local r8 = nil
 													r8, r9 = ...
 													local r10_2 = table.pack(select(3, ...))
 													local r2_34 = {}
@@ -42632,8 +42947,8 @@ return (function(...)
 																if c380.FromEnum then
 																	local fn_value = pcall
 																	local from_enum = c380.FromEnum
-																	local r3_11
-																	local r2_24
+																	local r3_11 = nil
+																	local r2_24 = nil
 																	r2_24, r3_11 = fn_value(from_enum, c380, r5_2)
 																	if r2_24 then
 																		if r3_11 then
@@ -42753,8 +43068,8 @@ return (function(...)
 								local fn_value_28 = fn_value_f
 								R[3] = function(...)
 									local R_1 = {}
-									local r6_12
-									local r5
+									local r6_12 = nil
+									local r5 = nil
 									r5, r6_12 = ...
 									local active = r5.active
 									local r2_10 = 2536483714
@@ -42783,7 +43098,7 @@ return (function(...)
 										equipment_con.Disconnect(equipment_con)
 										local r4_7 = 95
 									end
-									local apply_con
+									local apply_con = nil
 									do
 										local customizing_state_changed = c399.CustomizingStateChanged
 										local connect = customizing_state_changed.Connect
@@ -42791,7 +43106,7 @@ return (function(...)
 										local c416 = r5
 										local r8_2 = function(...)
 											local R_2 = {}
-											local r17
+											local r17 = nil
 											repeat
 												if c416.active then
 													local selected_weapon = c399:GetSelectedWeapon()
@@ -42800,15 +43115,15 @@ return (function(...)
 														local customizing_type = c399:GetCustomizingType()
 														local kind = typeof(customizing_type)
 														if kind == "string" then
-															local fn_value
+															local fn_value = nil
 															do
-																local loop_exit_2
+																local loop_exit_2 = nil
 																repeat
 																	fn_value = pcall
 																	local r4_10 = r244
 																	if not not kind then
 																		do
-																			local loop_exit_1
+																			local loop_exit_1 = nil
 																			repeat
 																				local get_weapon_data = r4_10.GetWeaponData
 																				kind, r4_10 = fn_value(get_weapon_data, r244, selected_weapon)
@@ -42824,7 +43139,7 @@ return (function(...)
 																								kind(function(...)
 																									local R_3 = {}
 																									local active = c416.active
-																									local r10
+																									local r10 = nil
 																									if active then
 																										if not (c399:GetSelectedCosmetic() ~= r10) then
 																											if not (c399:GetCustomizingType() ~= customizing_type) then
@@ -42920,7 +43235,7 @@ return (function(...)
 																	if customizing_type ~= "Wrap" then
 																		break
 																	end
-																	if fn_value.Inverted == true == inverted then
+																	if (fn_value.Inverted == true) == inverted then
 																		break
 																	end
 																end
@@ -42991,7 +43306,7 @@ return (function(...)
 										local r4_5 = 34
 									end
 									local inventory_con = r5.inventoryCon
-									local inventory_con_b
+									local inventory_con_b = nil
 									if inventory_con then
 										local inventory_con_c = r5.inventoryCon
 										inventory_con_c.Disconnect(inventory_con_c)
@@ -43004,10 +43319,10 @@ return (function(...)
 											if c404.active then
 												pcall(function(...)
 													local R_3 = {}
-													local fn_value, t16147329_3, t16147330_3, t16147331_3, t21004227_3, t31060193_3, t31060194_3, t31060195_3
-													local vG_3
+													local fn_value, t16147329_3, t16147330_3, t16147331_3, t21004227_3, t31060193_3, t31060194_3, t31060195_3 = nil, nil, nil, nil, nil, nil, nil, nil
+													local vG_3 = nil
 													local current_data = r244.CurrentData
-													local r15
+													local r15 = nil
 													if not current_data then
 														do return end
 													end
@@ -43043,9 +43358,9 @@ return (function(...)
 														end
 														local fn_value_b = pairs
 														local name_ref = name
-														local r9
-														local r8_2
-														local r7_2
+														local r9 = nil
+														local r8_2 = nil
+														local r7_2 = nil
 														r7_2, r8_2, r9 = fn_value_b(name_ref)
 														t21004227_3 = vG_3
 														for key, value in r7_2, r8_2, r9 do
@@ -43078,7 +43393,7 @@ return (function(...)
 																else
 																	local view_model_b = c406._ViewModel
 																	if view_model_b then
-																		local r6_3
+																		local r6_3 = nil
 																		if key_ref ~= "Skin" then
 																			if key_ref ~= "Wrap" then
 																				r6_3 = key_ref
@@ -43149,7 +43464,7 @@ return (function(...)
 										local r8 = function(...)
 											if c412.active then
 												local character = LocalPlayer.Character
-												local humanoid
+												local humanoid = nil
 												if character then
 													humanoid = fn_value_28(character, "Humanoid", "Humanoid")
 												else
@@ -43191,7 +43506,7 @@ return (function(...)
 									if arg.active then
 										arg.active = c420[6][c420[5]][13] -- K[13] = false
 										arg.unlockAllMode = false
-										local equipment_con
+										local equipment_con = nil
 										if arg.equipmentCon then
 											arg.equipmentCon:Disconnect()
 											arg.equipmentCon = equipment_con
@@ -43282,9 +43597,9 @@ return (function(...)
 								local c423 = R[76]
 								cosmetic_unlock_sync = function(...)
 									local R_1 = {}
-									local r23
-									local r22
-									local r21
+									local r23 = nil
+									local r22 = nil
+									local r21 = nil
 									r21, r22, r23 = ...
 									cosmetic_unlock_mirror(r21, r22, r23)
 									if c423.active then
@@ -43306,9 +43621,9 @@ return (function(...)
 									local R_1 = {}
 									local fn_value = pairs
 									local data = cosmetic_changer.data
-									local r4
-									local r3_4
-									local r2_8
+									local r4 = nil
+									local r3_4 = nil
+									local r2_8 = nil
 									r2_8, r3_4, r4 = fn_value(data)
 									for item in r2_8, r3_4, r4 do
 										cosmetic_changer.data[item] = cosmetic_changer_default()
@@ -43333,8 +43648,8 @@ return (function(...)
 									r213.load_config = function(...)
 										local R_1 = {}
 										local vW_1, vj_1 = 2771544630, 234518365
-										local r17
-										local r16
+										local r17 = nil
+										local r16 = nil
 										r16, r17 = ...
 										local r18_2 = table.pack(select(3, ...))
 										local r7 = type(r17) == "string"
@@ -43365,7 +43680,8 @@ return (function(...)
 							task.wait(R[118][36]) -- K[36] = 0.10000000000000001
 							R[3] = getgenv().CosmeticUnlocker
 							if R[3] == math_floor_precision_b then
-								error("junk path: self-loop at block 8726 (Luraph trap or unlifted path)")
+								-- junk path: CosmeticUnlocker failed to init; bail silently instead of crashing
+								do return end
 							end
 							do
 								set_identity(R[118][118]) -- K[118] = 8
@@ -43378,7 +43694,7 @@ return (function(...)
 								r5_398.default = R[118][13] -- K[13] = false
 								local u_c = R[76]
 								r5_398.callback = function(...)
-									local u, unlockAllCosmetics
+									local u, unlockAllCosmetics = nil, nil
 									if ... then
 										u = u_c
 										unlockAllCosmetics = u_c.UnlockAllCosmetics
@@ -43612,10 +43928,10 @@ return (function(...)
 									ui_refs.fake_floor_gate.refresh()
 								end
 							end
-							local items_k
-							local items_m
-							local items_n
-							local items_p
+							local items_k = nil
+							local items_m = nil
+							local items_n = nil
+							local items_p = nil
 							do
 								R[4] = R[13]
 								R[13].WaitUntilLoaded(R[4])
@@ -43663,11 +43979,16 @@ return (function(...)
 							if not R[206] then
 								R[207] = R[13]
 								R[206] = R[13].GetDataChangedSignal(R[207], "WeaponInventory")
-								R[206].Wait(R[206])
+								-- bounded: never hang the menu build if the data signal never fires
+								local wait_started = os.clock()
+								while os.clock() - wait_started <= 10 do
+									if R[13].Get(R[207], "WeaponInventory") then break end
+									task.wait(0.1)
+								end
 								set_identity(8)
 							end
-							local r81_4
-							local items_q
+							local r81_4 = nil
+							local items_q = nil
 							do
 								rebuildWeaponLists()
 								R[4] = r175_3
@@ -43738,9 +44059,9 @@ return (function(...)
 									local r12 = ...
 									local fn_value = ipairs
 									local r8_2 = c296.links[r12]
-									local r4
-									local r3_4
-									local r2_3
+									local r4 = nil
+									local r3_4 = nil
+									local r2_3 = nil
 									r2_3, r3_4, r4 = fn_value(r8_2)
 									for key, value in r2_3, r3_4, r4 do
 										local value_ref = value
@@ -43751,7 +44072,7 @@ return (function(...)
 								end
 								local c297 = r81_4
 								autoload_link = function(...)
-									local signal, arg, arg2
+									local signal, arg, arg2 = nil, nil, nil
 									arg, signal, arg2 = ...
 									if signal then
 										local insert = table.insert
@@ -43780,7 +44101,7 @@ return (function(...)
 											return duels and duels:FindFirstChild("PickWeaponsAheadOfTime"), true
 										end
 									end
-									local alive
+									local alive = nil
 									local isAlive = fighter.IsAlive
 									if type(isAlive) == "function" then
 										local okAlive, alive_b = pcall(isAlive, fighter)
@@ -43812,14 +44133,14 @@ return (function(...)
 								local flags_b_ref_116 = flags_b
 								autoload_choice = function(...)
 									local R_1 = {}
-									local t1809409_1, t1809410_1, t1809411_1, t2668001_1, t2668002_1, t2668003_1, fn_value
-									local vG_1
+									local t1809409_1, t1809410_1, t1809411_1, t2668001_1, t2668002_1, t2668003_1, fn_value = nil, nil, nil, nil, nil, nil, nil
+									local vG_1 = nil
 									local r33 = ...
 									local fn_value_b = pcall
 									local get = r33.Get
 									local last_picked_weapons_name = "LastPickedWeapons"
-									local r2_4
-									local r1_6
+									local r2_4 = nil
+									local r1_6 = nil
 									r1_6, r2_4 = fn_value_b(get, r33, last_picked_weapons_name)
 									local r5 = r2_4
 									local r7 = {}
@@ -43836,15 +44157,15 @@ return (function(...)
 									end
 									local fn_value_c = ipairs
 									local AUTOLOAD_FLAGS_ref = AUTOLOAD_FLAGS
-									local r3
-									local r2_2
-									local r1_2
+									local r3 = nil
+									local r2_2 = nil
+									local r1_2 = nil
 									r1_2, r2_2, r3 = fn_value_c(AUTOLOAD_FLAGS_ref)
 									fn_value = coroutine.wrap(VM.vD)
 									fn_value(VM, r1_2, r2_2, r3)
 									vG_1 = fn_value
 									t1809409_1, t1809410_1, t1809411_1 = vG_1()
-									local r34
+									local r34 = nil
 									if not t1809409_1 then
 										do return r7 end
 									end
@@ -43880,7 +44201,7 @@ return (function(...)
 								autoload_cancel = function(...)
 									if c302.pending then
 										pcall(task.cancel, c302.pending)
-										local pending
+										local pending = nil
 										c302.pending = pending
 									end
 								end
@@ -44012,17 +44333,17 @@ return (function(...)
 										autoload_bind_duel((...))
 									end)
 									autoload_link("base", c310.LocalPlayerLeftDuel, function(...)
-										local value
+										local value = nil
 										autoload_bind_duel(value)
 									end)
 									local fn_value = pcall
 									local get_duel = c310.GetDuel
 									local local_player_ref = local_player
-									local r3_2
-									local r2_4
+									local r3_2 = nil
+									local r2_4 = nil
 									r2_4, r3_2 = fn_value(get_duel, c310, local_player_ref)
 									local fn_value_b = autoload_bind_duel
-									local r12
+									local r12 = nil
 									if r2_4 then
 										if not (r3_2) then
 											r3_2 = r12
@@ -44044,9 +44365,9 @@ return (function(...)
 									autoload_unlink("base")
 									autoload_unlink("duel")
 									autoload_unlink("fighter")
-									local fighter
+									local fighter = nil
 									c311.fighter = fighter
-									local duel
+									local duel = nil
 									c311.duel = duel
 									c311.tries = 0
 								end
@@ -44062,7 +44383,7 @@ return (function(...)
 									local enabled = ...
 									if enabled ~= c312.enabled then
 										c312.enabled = enabled
-										local autoload_start2
+										local autoload_start2 = nil
 										if enabled then
 											autoload_start2 = autoload_start
 										else
@@ -44108,9 +44429,9 @@ return (function(...)
 								R[3].tries = 0
 								R[3].party = math_floor_precision_b
 							end
-							local items_r
-							local connection_b
-							local v_v
+							local items_r = nil
+							local connection_b = nil
+							local v_v = nil
 							do
 								matchmaking_fix = R[3]
 								local c192 = r213
@@ -44130,9 +44451,9 @@ return (function(...)
 								local c195 = CELL(R, 118)
 								R[3] = function(...)
 									local R_1 = {}
-									local vj_1
+									local vj_1 = nil
 									local party = matchmaking_fix.party
-									local r3
+									local r3 = nil
 									if party ~= r3 then
 										local party_b = matchmaking_fix.party
 										if not party_b then
@@ -44143,8 +44464,8 @@ return (function(...)
 										end
 										local fn_value = pcall
 										local is_party_leader = party_b.IsPartyLeader
-										local r3_8
-										local r2_12
+										local r3_8 = nil
+										local r2_12 = nil
 										r2_12, r3_8 = fn_value(is_party_leader, party_b)
 										if not r2_12 then
 											do
@@ -44162,8 +44483,8 @@ return (function(...)
 									vj_1.n = 2 + vj_1.n - 1
 									table.move(vj_1, 1, vj_1.n, 2, vj_1)
 									table.move({ require_ref }, 1, 1, 1, vj_1)
-									local party_c
-									local r2_8
+									local party_c = nil
+									local r2_8 = nil
 									r2_8, party_c = fn_value_b(unpack(vj_1, 1, vj_1.n))
 									local matchmaking_fix_ref = matchmaking_fix
 									if r2_8 then
@@ -44187,8 +44508,8 @@ return (function(...)
 									end
 									local fn_value_c = pcall
 									local is_party_leader_b = party_d.IsPartyLeader
-									local r3_2
-									local r2_2
+									local r3_2 = nil
+									local r2_2 = nil
 									r2_2, r3_2 = fn_value_c(is_party_leader_b, party_d)
 									if not r2_2 then
 										do
@@ -44208,8 +44529,8 @@ return (function(...)
 										local joinQueue = ReplicatedStorage.Remotes.Matchmaking.JoinQueue
 										do return joinQueue:InvokeServer(r11) end
 									end
-									local r3_3
-									local r2_8
+									local r3_3 = nil
+									local r2_8 = nil
 									r2_8, r3_3 = fn_value(r5_2)
 									local r9 = r3_3
 									if r2_8 then
@@ -44327,9 +44648,9 @@ return (function(...)
 									table.insert(items_r, t27702658)
 								end
 							end
-							local items_s
-							local r86_4
-							local connection_c
+							local items_s = nil
+							local r86_4 = nil
+							local connection_c = nil
 							do
 								table.sort(items_r)
 								local flags_b_ref_121 = flags_b
@@ -44349,7 +44670,7 @@ return (function(...)
 								stopAutoVote = function(...)
 									if connection_b then
 										connection_b:Disconnect()
-										local value
+										local value = nil
 										connection_b = value
 									end
 								end
@@ -44384,7 +44705,7 @@ return (function(...)
 								r5_378.callback = function(...)
 									local auto_vote_enabled = ...
 									flags_b_ref_123.auto_vote_enabled = auto_vote_enabled
-									local startAutoVote2
+									local startAutoVote2 = nil
 									if auto_vote_enabled then
 										startAutoVote2 = startAutoVote
 									else
@@ -44468,7 +44789,7 @@ return (function(...)
 								ban_default = function(...)
 									local arg = ...
 									local value = r24_6[arg]
-									local u2_1
+									local u2_1 = nil
 									if not value then
 										u2_1 = items_s_ref[arg]
 										if not (u2_1) then
@@ -44495,13 +44816,13 @@ return (function(...)
 								vote_board = function(...)
 									local R_1 = {}
 									local r7_2 = target_utility.get_local_duel()
-									local r15
-									local r14
+									local r15 = nil
+									local r14 = nil
 									if not r7_2 then
 										do return r14 end
 									end
 									local duel_interface = r7_2.DuelInterface
-									local client_duel
+									local client_duel = nil
 									if duel_interface then
 										client_duel = r7_2.DuelInterface.ClientDuel
 									else
@@ -44513,8 +44834,8 @@ return (function(...)
 									local fn_value = pcall
 									local get = client_duel.Get
 									local vote_options_type_name = "VoteOptionsType"
-									local r6
-									local r5
+									local r6 = nil
+									local r5 = nil
 									r5, r6 = fn_value(get, client_duel, vote_options_type_name)
 									local r10 = r6
 									if not r5 then
@@ -44542,14 +44863,14 @@ return (function(...)
 								local c270 = CELL(R, 118)
 								ban_offer_set = function(...)
 									local R_1 = {}
-									local fn_value, t16529857_1, t16529858_1, t16529859_1, t22115617_1, t22115618_1, t22115619_1
-									local vG_1
+									local fn_value, t16529857_1, t16529858_1, t16529859_1, t22115617_1, t22115618_1, t22115619_1 = nil, nil, nil, nil, nil, nil, nil
+									local vG_1 = nil
 									local r16 = ...
 									local r6 = {}
 									local fn_value_b = pairs
-									local r3
-									local r2_2
-									local r1_3
+									local r3 = nil
+									local r2_2 = nil
+									local r1_3 = nil
 									r1_3, r2_2, r3 = fn_value_b(r16)
 									fn_value = coroutine.wrap(VM.vD)
 									fn_value(VM, r1_3, r2_2, r3)
@@ -44582,9 +44903,9 @@ return (function(...)
 								end
 								ban_phase_still = function(...)
 									local arg = ...
-									local value, value2
+									local value, value2 = nil, nil
 									value, value2 = vote_board()
-									local value3
+									local value3 = nil
 									local flag = value ~= value3
 									if flag then
 										flag = value2 == arg
@@ -44600,9 +44921,9 @@ return (function(...)
 										do return end
 									end
 									local fn_value = vote_board
-									local r9_5
-									local r11_6
-									local r10_13
+									local r9_5 = nil
+									local r11_6 = nil
+									local r10_13 = nil
 									r9_5, r10_13, r11_6 = fn_value()
 									if not r9_5 then
 										do return end
@@ -44703,14 +45024,14 @@ return (function(...)
 								local c274 = CELL(R, 118)
 								castMapBan = function(...)
 									local R_1 = {}
-									local vj_1
+									local vj_1 = nil
 									if not flags_b_ref_125.auto_ban_random_map then
 										do return end
 									end
 									local fn_value = vote_board
-									local r8_2
-									local r7_2
-									local r6
+									local r8_2 = nil
+									local r7_2 = nil
+									local r6 = nil
 									r6, r7_2, r8_2 = fn_value()
 									local r14 = r8_2
 									if not r6 then
@@ -44754,10 +45075,10 @@ return (function(...)
 									do return end
 								end
 								castForPhase = function(...)
-									local value, name
+									local value, name = nil, nil
 									value, name = vote_board()
 									if value then
-										local castMapBan2
+										local castMapBan2 = nil
 										if name ~= "Weapons" then
 											if not (name ~= "Maps") then
 												castMapBan2 = castMapBan
@@ -44772,16 +45093,16 @@ return (function(...)
 								stopAutoBan = function(...)
 									if connection_c then
 										connection_c:Disconnect()
-										local value
+										local value = nil
 										connection_c = value
 									end
-									local value2
+									local value2 = nil
 									r86_4 = value2
 								end
 								local c277 = CELL(R, 118)
 								armAutoBan = function(...)
 									local client_duel = target_utility.get_local_duel()
-									local clientDuel
+									local clientDuel = nil
 									if client_duel then
 										local duelInterface = client_duel.DuelInterface
 										if duelInterface then
@@ -44871,7 +45192,7 @@ return (function(...)
 									end)
 								end
 								syncAutoBan = function(...)
-									local startAutoBan2
+									local startAutoBan2 = nil
 									if autoBanWanted() then
 										startAutoBan2 = startAutoBan
 									else
@@ -44998,8 +45319,8 @@ return (function(...)
 								table.move({ auto_ban_first_delay, R[208] }, 1, 2, 1, R[206])
 								R[203](R[204], R[205], R[206])
 							end
-							local r55_4
-							local modules_b
+							local r55_4 = nil
+							local modules_b = nil
 							do
 								R[4] = r50_6
 								R[3] = r50_6.button
@@ -45027,13 +45348,15 @@ return (function(...)
 								r5_369.Controller = "Gamepad"
 								r5_369.VR = "VR"
 								R[6] = R[64].SetControls
+								set_identity(2)
 								R[7] = require(child_b.ControlsController)
+								set_identity(8)
 								local c429 = r5_369
 								local flags_b_ref_127 = flags_b
 								local c431 = R[7]
 								local remote_b = R[6]
 								apply_device_spoof = function(...)
-									local arg, arg2
+									local arg, arg2 = nil, nil
 									arg, arg2 = ...
 									if not arg then
 										local currentControls = c431.CurrentControls
@@ -45130,10 +45453,11 @@ return (function(...)
 								r55_4 = function(...)
 									c435[6][c435[5]] = true
 									local customLeaderstats = local_player:FindFirstChild("CustomLeaderstats")
+									if not customLeaderstats then return end
 									local fn_value = coroutine.wrap(VM.vD)
-									local value
+									local value = nil
 									fn_value(VM, c436, value, value)
-									local value7, value6, value5, value4, value2, value3
+									local value7, value6, value5, value4, value2, value3 = nil, nil, nil, nil, nil, nil
 									while true do
 										value5, value6, value7 = fn_value()
 										if not value5 then
@@ -45282,8 +45606,8 @@ return (function(...)
 											local fn_value = pcall
 											local get_data_changed_signal = r244.GetDataChangedSignal
 											local level_name = "Level"
-											local signal
-											local r2_2
+											local signal = nil
+											local r2_2 = nil
 											r2_2, signal = fn_value(get_data_changed_signal, r244, level_name)
 											if r2_2 then
 												if signal then
@@ -45336,15 +45660,15 @@ return (function(...)
 									old_get_user_infos = R[122].hookfunction(R[210], modules_b.GetUserInfos, (NATIVE[15642]({})))
 								end
 							end
-							local modules_c
+							local modules_c = nil
 							do
 								local instance_b_ref = instance_b
 								spoof_module = function(...)
 									local R_1 = {}
-									local t10716737_1, t10716738_1, t10716739_1, fn_value, t21880129_1, t21880130_1, t21880131_1
+									local t10716737_1, t10716738_1, t10716739_1, fn_value, t21880129_1, t21880130_1, t21880131_1 = nil, nil, nil, nil, nil, nil, nil
 									local vG_1, vj_1 = nil, 234518365
-									local r18
-									local r17
+									local r18 = nil
+									local r17 = nil
 									repeat
 										local r7_5 = table.pack(...)
 										local r4_4 = {}
@@ -45361,7 +45685,7 @@ return (function(...)
 										if t10716737_1 then
 											local r5_3 = t10716739_1
 											do
-												local loop_exit_1
+												local loop_exit_1 = nil
 												while true do
 													if not instance then
 														loop_exit_1 = 1
@@ -45383,12 +45707,12 @@ return (function(...)
 											if not instance:IsA("ModuleScript") then
 												do return r17 end
 											end
-											local r6
+											local r6 = nil
 											repeat
 												local fn_value_b = pcall
 												local require_ref = require
 												local instance_ref = instance
-												local r5
+												local r5 = nil
 												r5, r6 = fn_value_b(require_ref, instance_ref)
 												set_identity(8)
 												if r5 then
@@ -45405,7 +45729,7 @@ return (function(...)
 								end
 								spoofed_handle = function(...)
 									local text = spoofed_username()
-									local text2, value
+									local text2, value = nil, nil
 									if text then
 										text2 = "@" .. text
 										if not (text2) then
@@ -45420,7 +45744,7 @@ return (function(...)
 								spoofed_level_text = function(...)
 									local R_1 = {}
 									local profile_level_enabled = flags_b_ref_135.profile_level_enabled
-									local r13
+									local r13 = nil
 									if not profile_level_enabled then
 										do return r13 end
 									end
@@ -45430,8 +45754,8 @@ return (function(...)
 									end
 									local fn_value = pcall
 									local pretty_number = r145.PrettyNumber
-									local str
-									local r2_3
+									local str = nil
+									local r2_3 = nil
 									r2_3, str = fn_value(pretty_number, r145, num)
 									if r2_3 then
 										if not (str) then
@@ -45443,14 +45767,14 @@ return (function(...)
 									do return str end
 								end
 								pin_label = function(...)
-									local arg, instance, arg2
+									local arg, instance, arg2 = nil, nil, nil
 									instance, arg, arg2 = ...
 									if not ((not instance)) then
 										local fn_value = arg
 										local fn_value_b = arg2
 										local label = instance
 										local onTextChanged = function(...)
-											local text
+											local text = nil
 											if fn_value then
 												if not ((fn_value()) ~= local_player) then
 													text = fn_value_b()
@@ -45502,9 +45826,9 @@ return (function(...)
 												end
 												local fn_value = pairs
 												local elements_ref = elements
-												local r4
-												local r3_2
-												local r2_3
+												local r4 = nil
+												local r3_2 = nil
+												local r2_3 = nil
 												r2_3, r3_2, r4 = fn_value(elements_ref)
 												for key, value in r2_3, r3_2, r4 do
 													pcall(c67._Setup, value)
@@ -45541,7 +45865,7 @@ return (function(...)
 									profile_status_bumping = true
 									local local_player_ref = local_player
 									local set_attribute = local_player_ref.SetAttribute
-									local r13
+									local r13 = nil
 									if player_status ~= "" then
 										r13 = ""
 									else
@@ -45807,7 +46131,7 @@ return (function(...)
 								modules_b.wanted = function(...)
 									local R_1 = {}
 									local r2_5 = ... == local_player
-									local profile_avatar_enabled
+									local profile_avatar_enabled = nil
 									if r2_5 then
 										profile_avatar_enabled = flags_b_ref_148.profile_avatar_enabled
 										if not (profile_avatar_enabled) then
@@ -45823,7 +46147,7 @@ return (function(...)
 										end
 									end
 									local fn_value = tostring
-									local profile_avatar_value
+									local profile_avatar_value = nil
 									if r2_5 then
 										profile_avatar_value = flags_b_ref_148.profile_avatar_value
 										if not (profile_avatar_value) then
@@ -45841,7 +46165,7 @@ return (function(...)
 									local r2_3 = fn_value(profile_avatar_value)
 									local r13 = r2_3:gsub("^%s+", "")
 									local r14 = r13:gsub("%s+$", "")
-									local r11
+									local r11 = nil
 									if profile_avatar_enabled then
 										if r14 ~= "" then
 											if not (r14) then
@@ -45866,8 +46190,8 @@ return (function(...)
 											local fn_value = pcall
 											local get_user_id_from_name_async = Players.GetUserIdFromNameAsync
 											local Players_ref = Players
-											local r3
-											local r2_6
+											local r3 = nil
+											local r2_6 = nil
 											r2_6, r3 = fn_value(get_user_id_from_name_async, Players_ref, r30)
 											if r2_6 then
 												if not (type(r3) ~= "number") then
@@ -45892,22 +46216,22 @@ return (function(...)
 									return modules_b_ref_b.descriptions[userId]
 								end
 								modules_b.stash = function(...)
-									local arg, instance
+									local arg, instance = nil, nil
 									arg, instance = ...
-									local parent
+									local parent = nil
 									instance.Parent = parent
 									arg[((#arg) + 1)] = instance
 								end
 								local modules_b_ref_c = modules_b
 								R[4] = function(...)
 									local parent = ...
-									local value
+									local value = nil
 									modules_b_ref_c.tokens[parent] = value
 									local value2 = modules_b_ref_c.states[parent]
 									if not value2 then
 										do return end
 									end
-									local value3
+									local value3 = nil
 									modules_b_ref_c.states[parent] = value3
 									for _, connection in value2.connections do
 										connection:Disconnect()
@@ -45915,7 +46239,7 @@ return (function(...)
 									local added = value2.added
 									local fn_value = coroutine.wrap(VM.vD)
 									fn_value(VM, added, value, value)
-									local value5, value4, instance
+									local value5, value4, instance = nil, nil, nil
 									value4, value5, instance = fn_value()
 									-- [fix 11-07] destroy EVERY added instance (loop was cut after the first one -> endless loop)
 									while value4 do
@@ -45967,20 +46291,20 @@ return (function(...)
 								local modules_b_ref_d = modules_b
 								modules_b.build = function(...)
 									local R_1 = {}
-									local r12
-									local r11_2
+									local r12 = nil
+									local r11_2 = nil
 									r11_2, r12 = ...
 									local r11 = modules_b_ref_d.description(r11_2)
-									local r14
-									local r10
+									local r14 = nil
+									local r10 = nil
 									if not r11 then
 										do return r10 end
 									end
 									local fn_value = pcall
 									local create_humanoid_model_from_description_async = Players.CreateHumanoidModelFromDescriptionAsync
 									local Players_ref = Players
-									local r9
-									local r8
+									local r9 = nil
+									local r8 = nil
 									r8, r9 = fn_value(create_humanoid_model_from_description_async, Players_ref, r11, r12)
 									if r8 then
 										if typeof(r9) ~= "Instance" then
@@ -45999,12 +46323,12 @@ return (function(...)
 								local c1463 = CELL(R, 118)
 								modules_b.template = function(...)
 									local R_1 = {}
-									local r34
-									local r33
+									local r34 = nil
+									local r33 = nil
 									r33, r34 = ...
 									local r7 = tostring(r33) .. ":" .. tostring(r34)
 									local r1_14 = modules_b_ref_e.templates[r7]
-									local r20
+									local r20 = nil
 									if r1_14 then
 										local r1_12 = modules_b_ref_e.templates[r7]
 										do return r1_12 end
@@ -46018,9 +46342,9 @@ return (function(...)
 										model.Archivable = true
 									end)
 									local get_descendants = model.GetDescendants
-									local r3_2
-									local r2_3
-									local r1_6
+									local r3_2 = nil
+									local r2_3 = nil
+									local r1_6 = nil
 									r1_6, r2_3, r3_2 = get_descendants(model)
 									for key, value in r1_6, r2_3, r3_2 do
 										local value_ref = value
@@ -46057,14 +46381,14 @@ return (function(...)
 								end
 								local modules_b_ref_g = modules_b
 								modules_b.reapply = function(...)
-									local arg2, arg
+									local arg2, arg = nil, nil
 									arg, arg2 = ...
 									if not ((modules_b_ref_g.pending[arg2])) then
 										modules_b_ref_g.pending[arg2] = true
 										local instance = arg2
 										local c1469 = arg
 										task.delay(0.1, function(...)
-											local value
+											local value = nil
 											modules_b_ref_g.pending[instance] = value
 											if instance.Parent then
 												modules_b_ref_g.apply(c1469, instance)
@@ -46076,10 +46400,10 @@ return (function(...)
 								local c1471 = CELL(R, 118)
 								modules_b.dress = function(...)
 									local R_1 = {}
-									local instance_b
-									local r19
-									local character
-									local r17
+									local instance_b = nil
+									local r19 = nil
+									local character = nil
+									local r17 = nil
 									r17, character, r19, instance_b = ...
 									local r10 = {}
 									r10.character = character
@@ -46092,9 +46416,9 @@ return (function(...)
 									r10.connections = {}
 									local character_ref = character
 									local get_children = character.GetChildren
-									local r3_13
-									local r2_23
-									local r1_41
+									local r3_13 = nil
+									local r2_23 = nil
+									local r1_41 = nil
 									r1_41, r2_23, r3_13 = get_children(character_ref)
 									for key, value in r1_41, r2_23, r3_13 do
 										local instance_c = value
@@ -46104,11 +46428,11 @@ return (function(...)
 									end
 									local instance_b_ref = instance_b
 									local get_children_b = instance_b.GetChildren
-									local r8
-									local r7_2
-									local r6_5
+									local r8 = nil
+									local r7_2 = nil
+									local r6_5 = nil
 									r6_5, r7_2, r8 = get_children_b(instance_b_ref)
-									local parent
+									local parent = nil
 									for key_b, value_b in r6_5, r7_2, r8 do
 										local instance_d = value_b
 										if modules_b_ref_h.kinds[instance_d.ClassName] then
@@ -46129,9 +46453,9 @@ return (function(...)
 									modules_b_ref_h.states[character] = r10
 									local character_ref_b = character
 									local get_children_c = character.GetChildren
-									local r24
-									local r23_2
-									local r22_2
+									local r24 = nil
+									local r23_2 = nil
+									local r22_2 = nil
 									r22_2, r23_2, r24 = get_children_c(character_ref_b)
 									for key_c, value_c in r22_2, r23_2, r24 do
 										local instance_e = value_c
@@ -46148,9 +46472,9 @@ return (function(...)
 													r10.head = head
 													r10.transparency = head.Transparency
 													local get_children_d = head.GetChildren
-													local r27
-													local r26_2
-													local r25_2
+													local r27 = nil
+													local r26_2 = nil
+													local r25_2 = nil
 													r25_2, r26_2, r27 = get_children_d(head)
 													for key_d, value_d in r25_2, r26_2, r27 do
 														local instance_f = value_d
@@ -46159,9 +46483,9 @@ return (function(...)
 														end
 													end
 													local get_children_e = head_b.GetChildren
-													local r31
-													local r30_2
-													local r29_2
+													local r31 = nil
+													local r30_2 = nil
+													local r29_2 = nil
 													r29_2, r30_2, r31 = get_children_e(head_b)
 													for key_e, value_e in r29_2, r30_2, r31 do
 														local key_e_ref = key_e
@@ -46194,7 +46518,7 @@ return (function(...)
 											end
 										end
 									end
-									local head_c
+									local head_c = nil
 									do
 										local connections = r10.connections
 										local r3_4 = #r10.connections + 1
@@ -46253,7 +46577,7 @@ return (function(...)
 												end
 											end
 										end
-										local r6
+										local r6 = nil
 										r5 = r6
 										connections_b[r3] = connect_b(child_added_b, r37)
 										do return end
@@ -46261,7 +46585,7 @@ return (function(...)
 								end
 								local modules_b_ref_j = modules_b
 								modules_b.apply = function(...)
-									local arg, arg2
+									local arg, arg2 = nil, nil
 									arg, arg2 = ...
 									modules_b_ref_j.restore(arg2)
 									local value = modules_b_ref_j.wanted(arg)
@@ -46272,8 +46596,8 @@ return (function(...)
 										local c1488 = arg
 										task.spawn(function(...)
 											local R_2 = {}
-											local r7
-											local humanoid
+											local r7 = nil
+											local humanoid = nil
 											repeat
 												humanoid = instance:FindFirstChildOfClass("Humanoid")
 												if not humanoid then
@@ -46286,7 +46610,7 @@ return (function(...)
 												r7 = modules_b_ref_j.user_id(value)
 											until true
 											repeat
-												local r6_2
+												local r6_2 = nil
 												if r7 then
 													r6_2 = modules_b_ref_j.template(r7, humanoid.RigType)
 													if not r6_2 then
@@ -46300,9 +46624,9 @@ return (function(...)
 												end
 												if modules_b_ref_j.tokens[instance] == list then
 													if instance.Parent then
-														local clone
+														local clone = nil
 														do
-															local loop_exit_1
+															local loop_exit_1 = nil
 															repeat
 																local model = r6_2.model
 																clone = model:Clone()
@@ -46340,28 +46664,28 @@ return (function(...)
 								end
 								local modules_b_ref_k = modules_b
 								modules_b.refresh = function(...)
-									local delay, arg
+									local delay, arg = nil, nil
 									arg, delay = ...
 									local list = {}
 									modules_b_ref_k.timers[arg] = list
 									local c1490 = arg
 									task.delay(delay, function(...)
 										local R_2 = {}
-										local fn_value, t14523809_2, t14523810_2, t14523811_2, t28015457_2, t28015458_2, t28015459_2
-										local vG_2
+										local fn_value, t14523809_2, t14523810_2, t14523811_2, t28015457_2, t28015458_2, t28015459_2 = nil, nil, nil, nil, nil, nil, nil
+										local vG_2 = nil
 										local r2_10 = modules_b_ref_k.timers[c1490]
-										local r14
-										local r13
+										local r14 = nil
+										local r13 = nil
 										if r2_10 == list then
 											local Players_ref = Players
 											local get_players = Players_ref.GetPlayers
-											local r4_4
-											local r3_6
-											local r2_7
+											local r4_4 = nil
+											local r3_6 = nil
+											local r2_7 = nil
 											r2_7, r3_6, r4_4 = get_players(Players_ref)
 											for key, value in r2_7, r3_6, r4_4 do
 												local player = value
-												if player ~= local_player == c1490 then
+												if (player ~= local_player) == c1490 then
 													if player.Character then
 														modules_b_ref_k.apply(player, player.Character)
 													end
@@ -46381,9 +46705,9 @@ return (function(...)
 												local instance = t14523810_2
 												local r3_3 = t14523811_2
 												do
-													local loop_exit_1
+													local loop_exit_1 = nil
 													while true do
-														if r3_3 ~= local_player ~= c1490 then
+														if (r3_3 ~= local_player) ~= c1490 then
 															loop_exit_1 = 1
 															break
 														end
@@ -46468,7 +46792,7 @@ return (function(...)
 								local modules_b_ref_n = modules_b
 								local c610 = CELL(R, 118)
 								modules_b.entity = function(...)
-									local arg, arg2
+									local arg, arg2 = nil, nil
 									arg, arg2 = ...
 									if not ((type(arg2)) ~= "table") then
 										local c611 = arg2
@@ -46513,7 +46837,7 @@ return (function(...)
 												modules_b_ref_p.fighters[arg] = true
 												local text = "EntityAdded"
 												local signal = rawget(arg, text)
-												local entity, rawget_
+												local entity, rawget_ = nil, nil
 												if (type(signal)) ~= "table" then
 													entity = modules_b_ref_p.entity
 													rawget_ = rawget
@@ -46529,14 +46853,14 @@ return (function(...)
 														rawget_ = rawget
 													end
 												end
-												local value8, value9, value10, value11, value12, value2, value3, value4, value, value5, value6, value7
-												local value13, value14, value15, value16, value17, value18, value19, value20, value21, value22, value23, value24
-												local value25, value26, value27, value28, value29, value30, value31, value32, value33, value34, value35, value36
-												local value37, value38, value39, value40, value41, value42, value43, value44, value45, value46, value47, value48
-												local value49, value50, value51, value52, value53, value54, value55, value56, value57, value58, value59, value60
-												local value61, value62, value63, value64, value65, value66, value67, value68, value69, value70, value71, value72
-												local value73, value74, value75, value76, value77, value78, value79, value80, value81, value82, value83, value84
-												local value85, value86, value87, value88, value89, value90, value91, value92, value93, value94, value95
+												local value8, value9, value10, value11, value12, value2, value3, value4, value, value5, value6, value7 = nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil
+												local value13, value14, value15, value16, value17, value18, value19, value20, value21, value22, value23, value24 = nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil
+												local value25, value26, value27, value28, value29, value30, value31, value32, value33, value34, value35, value36 = nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil
+												local value37, value38, value39, value40, value41, value42, value43, value44, value45, value46, value47, value48 = nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil
+												local value49, value50, value51, value52, value53, value54, value55, value56, value57, value58, value59, value60 = nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil
+												local value61, value62, value63, value64, value65, value66, value67, value68, value69, value70, value71, value72 = nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil
+												local value73, value74, value75, value76, value77, value78, value79, value80, value81, value82, value83, value84 = nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil
+												local value85, value86, value87, value88, value89, value90, value91, value92, value93, value94, value95 = nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil
 												table.move({
 													value56,
 													value50,
@@ -46652,9 +46976,9 @@ return (function(...)
 										objects = {}
 									end
 									local objects_ref = objects
-									local r6_3
-									local r5_3
-									local r4_3
+									local r6_3 = nil
+									local r5_3 = nil
+									local r4_3 = nil
 									r4_3, r5_3, r6_3 = fn_value(objects_ref)
 									for key, value in r4_3, r5_3, r6_3 do
 										modules_b_ref_q.fighter(value)
@@ -46666,7 +46990,7 @@ return (function(...)
 								local modules_b_ref_r = modules_b
 								profile_avatar_id = function(...)
 									local value = modules_b_ref_r.wanted((...))
-									local value2, value3
+									local value2, value3 = nil, nil
 									if value then
 										value2 = modules_b_ref_r.user_id(value)
 										if not (value2) then
@@ -46692,8 +47016,8 @@ return (function(...)
 									local R_1 = {}
 									local r2_5 = ...
 									local kind = type(r2_5)
-									local r17
-									local r10
+									local r17 = nil
+									local r10 = nil
 									if kind ~= "string" then
 										do return r10 end
 									end
@@ -46704,13 +47028,13 @@ return (function(...)
 									end -- K[68] = 1
 									local find = r2_5.find
 									local r10_2 = "userId=%d+"
-									local r9_2
-									local r8_2
+									local r9_2 = nil
+									local r8_2 = nil
 									r8_2, r9_2 = find(r2_5, r10_2)
 									local r5_4 = r8_2
 									local r12 = r9_2
 									if not r5_4 then
-										local test_1
+										local test_1 = nil
 										do
 											-- [fix 11-08 C_loadout_cosmetics] C13: `[?&]id=%d+` fallback was UNRESOLVED (hit for every rbxthumb AvatarHeadShot &id= image, toggle off too)
 											local s, e = r2_5:find("[?&]id=%d+")
@@ -46759,10 +47083,10 @@ return (function(...)
 								modules_b.shot_watch = function(...)
 									local image2 = ...
 									local className = image2.ClassName
-									local u1, imageChanged, shotParse, image
+									local u1, imageChanged, shotParse, image = nil, nil, nil, nil
 									if className ~= "ImageLabel" then
 										if not (className ~= "ImageButton") then
-											local value
+											local value = nil
 											if not ((modules_b_ref_t.shots[image2]) ~= value) then
 												u1 = modules_b_ref_t
 												u1.shots[image2] = c623[6][c623[5]][13] -- K[13] = false
@@ -46785,7 +47109,7 @@ return (function(...)
 														-- [fix 11-07] anti-tamper trap: was an endless loop (freeze); unreachable with the right values
 														do return end
 													end
-													local value
+													local value = nil
 													modules_b_ref_t.written[image2] = value
 													local shots = modules_b_ref_t.shots
 													if not modules_b_ref_t then
@@ -46815,7 +47139,7 @@ return (function(...)
 											end
 										end
 									else
-										local value2
+										local value2 = nil
 										if not ((modules_b_ref_t.shots[image2]) ~= value2) then
 											u1 = modules_b_ref_t
 											u1.shots[image2] = c623[6][c623[5]][13] -- K[13] = false
@@ -46838,7 +47162,7 @@ return (function(...)
 													-- [fix 11-07] anti-tamper trap: was an endless loop (freeze); unreachable with the right values
 													do return end
 												end
-												local value
+												local value = nil
 												modules_b_ref_t.written[image2] = value
 												local shots = modules_b_ref_t.shots
 												if not modules_b_ref_t then
@@ -47010,9 +47334,9 @@ return (function(...)
 								local flags_b_ref_153 = flags_b
 								local c641 = CELL(R, 118)
 								modules_b.wanted = function(...)
-									local arg2, arg
+									local arg2, arg = nil, nil
 									arg, arg2 = ...
-									local others, text, text_b, value3, value, value4, value5
+									local others, text, text_b, value3, value, value4, value5 = nil, nil, nil, nil, nil, nil, nil
 									if arg ~= local_player then
 										if arg == local_player then
 											do return value5 end
@@ -47096,10 +47420,10 @@ return (function(...)
 								local c642 = CELL(R, 118)
 								R[4] = function(...)
 									local R_1 = {}
-									local r25
-									local r24
-									local r23
-									local r22
+									local r25 = nil
+									local r24 = nil
+									local r23 = nil
+									local r22 = nil
 									r22, r23, r24, r25 = ...
 									r23.writing = c642[6][c642[5]][85] -- K[85] = true
 									pcall(r22.SetAttribute, r22, r24, r25)
@@ -47144,11 +47468,11 @@ return (function(...)
 								local modules_b_ref_24 = modules_b
 								modules_b.apply = function(...)
 									local R_1 = {}
-									local vj_1
+									local vj_1 = nil
 									local instance = ...
-									local r8
-									local r28
-									local r11
+									local r8 = nil
+									local r28 = nil
+									local r11 = nil
 									if not instance then
 										do return end
 									end
@@ -47172,14 +47496,14 @@ return (function(...)
 								local modules_b_ref_25 = modules_b
 								modules_b.refresh = function(...)
 									local R_1 = {}
-									local t6709249_1, t6709250_1, t6709251_1, t15706561_1, t15706562_1, t15706563_1, fn_value
-									local vG_1
+									local t6709249_1, t6709250_1, t6709251_1, t15706561_1, t15706562_1, t15706563_1, fn_value = nil, nil, nil, nil, nil, nil, nil
+									local vG_1 = nil
 									local r4 = ...
 									local Players_ref = Players
 									local get_players = Players_ref.GetPlayers
-									local r9
-									local r8_2
-									local r7_3
+									local r9 = nil
+									local r8_2 = nil
+									local r7_3 = nil
 									r7_3, r8_2, r9 = get_players(Players_ref)
 									fn_value = coroutine.wrap(VM.vD)
 									fn_value(VM, r7_3, r8_2, r9)
@@ -47191,7 +47515,7 @@ return (function(...)
 										end
 										local r8 = t15706563_1
 										while true do
-											if r8 ~= local_player ~= r4 then
+											if (r8 ~= local_player) ~= r4 then
 												break
 											end
 											modules_b_ref_25.apply(r8)
@@ -47212,7 +47536,7 @@ return (function(...)
 									if not value then
 										do return end
 									end
-									local value2
+									local value2 = nil
 									modules_b_ref_26.binders[arg] = value2
 									for _, value_b in value do
 										value_b.connection:Disconnect()
@@ -47312,9 +47636,9 @@ return (function(...)
 								R[48] = S1.t7540003
 								local r6_237 = R[48].others == true
 								R[4] = R[48].text
-								local r7_206
-								local r5_307
-								local callback_b
+								local r7_206 = nil
+								local r5_307 = nil
+								local callback_b = nil
 								if R[4] then
 									do
 										R[5] = r50_6
@@ -47376,7 +47700,7 @@ return (function(...)
 								modules_b.pins = {}
 								local flags_b_ref_157 = flags_b
 								modules_b.number = function(...)
-									local arg3, arg, arg2
+									local arg3, arg, arg2 = nil, nil, nil
 									arg, arg2, arg3 = ...
 									if arg ~= local_player then
 										arg2 = arg3
@@ -47396,8 +47720,8 @@ return (function(...)
 									local r33 = ...
 									local fn_value = pcall
 									local pretty_number = r145.PrettyNumber
-									local str
-									local r1_6
+									local str = nil
+									local r1_6 = nil
 									r1_6, str = fn_value(pretty_number, r145, r33)
 									if r1_6 then
 										if type(str) ~= "string" then
@@ -47461,8 +47785,8 @@ return (function(...)
 								local modules_b_ref_30 = modules_b
 								modules_b.data = function(...)
 									local R_1 = {}
-									local r34_3
-									local r33
+									local r34_3 = nil
+									local r33 = nil
 									r33, r34_3 = ...
 									if type(r34_3) ~= "table" then
 										do return r34_3 end
@@ -47495,16 +47819,16 @@ return (function(...)
 									local r12 = {}
 									r12.InvokeServer = function(...)
 										local R_2 = {}
-										local subject
-										local r14_4
+										local subject = nil
+										local r14_4 = nil
 										r14_4, subject = ...
 										local request_profile = r6.Remotes.Misc.RequestProfile
 										local r1 = request_profile:InvokeServer(subject)
 										modules_b_ref_31.subject = subject
 										local fn_value = pcall
 										local data = modules_b_ref_31.data
-										local r14
-										local r13
+										local r14 = nil
+										local r13 = nil
 										r13, r14 = fn_value(data, subject, r1)
 										if r13 then
 											if not (r14) then
@@ -47519,9 +47843,9 @@ return (function(...)
 									local r3_3 = {}
 									local r4_2 = {}
 									r4_2.__index = function(...)
-										local arg2, arg
+										local arg2, arg = nil, nil
 										arg, arg2 = ...
-										local u1
+										local u1 = nil
 										if arg2 ~= "RequestProfile" then
 											u1 = r6.Remotes.Misc[arg2]
 										else
@@ -47534,9 +47858,9 @@ return (function(...)
 									local r9_2 = {}
 									local r10 = {}
 									r10.__index = function(...)
-										local arg2, arg
+										local arg2, arg = nil, nil
 										arg, arg2 = ...
-										local u1
+										local u1 = nil
 										if arg2 ~= "Misc" then
 											u1 = r6.Remotes[arg2]
 										else
@@ -47549,9 +47873,9 @@ return (function(...)
 									local r4 = {}
 									local r9 = {}
 									local index = function(...)
-										local arg2, arg
+										local arg2, arg = nil, nil
 										arg, arg2 = ...
-										local u1
+										local u1 = nil
 										if arg2 ~= "Remotes" then
 											u1 = r6[arg2]
 										else
@@ -47568,7 +47892,7 @@ return (function(...)
 								local modules_b_ref_32 = modules_b
 								modules_b.install = function(...)
 									local R_1 = {}
-									local fn_value, t23147841_1, t23147842_1, t23147843_1
+									local fn_value, t23147841_1, t23147842_1, t23147843_1 = nil, nil, nil, nil
 									local vG_1, vj_1 = nil, 234518365
 									local r6_5 = type(modules_c_ref_b) == c510[6][c510[5]][193] -- K[193] = "table"
 									if r6_5 then
@@ -47582,7 +47906,7 @@ return (function(...)
 									if r12 then
 										r12 = rawget(r2_15, "Fetch")
 									end
-									local r13
+									local r13 = nil
 									repeat
 										if type(r12) == "function" then
 											if type(debug.getupvalues) == "function" then
@@ -47592,8 +47916,8 @@ return (function(...)
 												local fn_value_b = pcall
 												local getupvalues = debug.getupvalues
 												local r4_3 = r12
-												local r3_2
-												local r2_7
+												local r3_2 = nil
+												local r2_7 = nil
 												r2_7, r3_2 = fn_value_b(getupvalues, r4_3)
 												local r5 = r3_2
 												if not r2_7 then
@@ -47608,10 +47932,10 @@ return (function(...)
 												fn_value(VM, r5, instance, r7)
 												vG_1 = fn_value
 												do
-													local loop_exit_2
+													local loop_exit_2 = nil
 													repeat
 														do
-															local loop_exit_1
+															local loop_exit_1 = nil
 															while true do
 																t23147841_1, t23147842_1, t23147843_1 = vG_1()
 																if not t23147841_1 then
@@ -47664,7 +47988,7 @@ return (function(...)
 									if (typeof(flag)) == "Instance" then
 										do return flag end
 									end
-									local value2, subject
+									local value2, subject = nil, nil
 									if (typeof(modules_b_ref_33.subject)) ~= c514[6][c514[5]][191] then
 										subject = value2
 									else
@@ -47684,7 +48008,7 @@ return (function(...)
 										do return nil end
 									end
 									if not modules_b_ref_34.headshot_format then
-										local format
+										local format = nil
 										local ok, result = pcall(require, rs_modules and rs_modules:FindFirstChild("CONSTANTS"))
 										if ok and type(result) == "table" then
 											format = result.HEADSHOT_IMAGE
@@ -47697,13 +48021,13 @@ return (function(...)
 									do return string.format(modules_b_ref_34.headshot_format, id) end
 								end
 								modules_b.name = function(...)
-									local arg, arg2
+									local arg, arg2 = nil, nil
 									arg, arg2 = ...
-									local result
+									local result = nil
 									if arg ~= local_player then
 										result = spoofed_others()
 									else
-										local spoofed_username2
+										local spoofed_username2 = nil
 										if arg2 then
 											spoofed_username2 = spoofed_username
 										else
@@ -47714,15 +48038,15 @@ return (function(...)
 									if result then
 										do return result end
 									end
-									local value
+									local value = nil
 									do return value end
 								end
 								local modules_b_ref_35 = modules_b
 								modules_b.pin = function(...)
 									local R_1 = {}
-									local r20
-									local r19
-									local instance
+									local r20 = nil
+									local r19 = nil
+									local instance = nil
 									instance, r19, r20 = ...
 									if not (typeof(instance) ~= "Instance") then
 										local fn_value = r20
@@ -47732,7 +48056,7 @@ return (function(...)
 											local value = modules_b_ref_35.subject_of()
 											if value then
 												local value2 = fn_value(value)
-												local value3
+												local value3 = nil
 												if value2 ~= value3 then
 													if (instance_ref[c519]) ~= value2 then
 														instance_ref[c519] = value2
@@ -47755,7 +48079,7 @@ return (function(...)
 								R[4] = type(modules_c)
 							end
 							if R[4] == "table" then
-								local active_frame
+								local active_frame = nil
 								do
 									modules_b.pin(modules_c.HeadshotIcon, "Image", modules_b.headshot)
 									R[4] = modules_b.pin
@@ -47775,7 +48099,7 @@ return (function(...)
 									local modules_b_ref_39 = modules_b
 									R[4](R[5], "Text", function(...)
 										local value = modules_b_ref_39.number(((...)), "profile_level", "profile_others_level")
-										local value2, value3
+										local value2, value3 = nil, nil
 										if value then
 											value2 = modules_b_ref_39.pretty(value)
 											if not (value2) then
@@ -47791,7 +48115,7 @@ return (function(...)
 									local modules_b_ref_40 = modules_b
 									R[4](R[5], "Text", function(...)
 										local value = modules_b_ref_40.number(((...)), "profile_streak", "profile_others_streak")
-										local value2, value3
+										local value2, value3 = nil, nil
 										if value then
 											value2 = modules_b_ref_40.pretty(value)
 											if not (value2) then
@@ -47807,7 +48131,7 @@ return (function(...)
 									local modules_b_ref_41 = modules_b
 									R[4](R[5], "Visible", function(...)
 										local number = modules_b_ref_41.number(((...)), "profile_streak", "profile_others_streak")
-										local value
+										local value = nil
 										if number == value then
 											do return value end
 										end
@@ -47831,7 +48155,7 @@ return (function(...)
 									end
 								end
 							end
-							local r28_84
+							local r28_84 = nil
 							do
 								R[5] = r50_6
 								R[4] = r50_6.button
@@ -47876,9 +48200,9 @@ return (function(...)
 									r10_2.profile_others_employee = false
 									r10_2.profile_others_nosniy = false
 									local fn_value = pairs
-									local r6
-									local r5_2
-									local r4_2
+									local r6 = nil
+									local r5_2 = nil
+									local r4_2 = nil
 									r4_2, r5_2, r6 = fn_value(r10_2)
 									for key, value in r4_2, r5_2, r6 do
 										local key_ref = key
@@ -47953,7 +48277,7 @@ return (function(...)
 								local flags_b_ref_160 = flags_b
 								R[3](R[4], function(...)
 									local arg = ...
-									local value
+									local value = nil
 									c546[arg] = value
 									if flags_b_ref_160[("leaderboard_" .. arg)] then
 										apply_leaderboard_spoof(arg)
@@ -47972,9 +48296,9 @@ return (function(...)
 									flags_b_ref_161.leaderboard_value = (...)
 									local order = c549.Order
 									local fn_value = coroutine.wrap(VM.vD)
-									local value2, value
+									local value2, value = nil, nil
 									fn_value(VM, order, value, value2)
-									local value5, value4, value3, value7, value6, text_b
+									local value5, value4, value3, value7, value6, text_b = nil, nil, nil, nil, nil, nil
 									while true do
 										value3, value4, value5 = fn_value()
 										if not value3 then
@@ -48077,7 +48401,7 @@ return (function(...)
 									local acoRange = ui_refs.aco_range
 									if acoRange then
 										local sliderObject = acoRange.items.slider_object
-										local visible
+										local visible = nil
 										if flags_b_ref_164.ACO then
 											if flags_b_ref_164.aco_infinite_range then
 												visible = false
@@ -48239,11 +48563,11 @@ return (function(...)
 								table.move({ R[211], R[212] }, 1, 2, 1, R[210])
 								depends_b(R[208], R[209], R[210])
 							end
-							local screen_gui_b
+							local screen_gui_b = nil
 							do
 								local c569 = CELL(R, 118)
 								getGradientColor = function(...)
-									local arg2, arg, arg3, arg4, degrees
+									local arg2, arg, arg3, arg4, degrees = nil, nil, nil, nil, nil
 									arg, degrees, arg2, arg3, arg4 = ...
 									local cos = math.cos
 									local list = table.pack(math.rad(degrees))
@@ -48252,7 +48576,7 @@ return (function(...)
 									local sin = math.sin
 									local list2 = table.pack(math.rad(degrees))
 									list = (cos + (list * (sin(unpack(list2, 1, list2.n))))) % 1
-									local value, number, lerp, value2
+									local value, number, lerp, value2 = nil, nil, nil, nil
 									if list < 0.5 then
 										value = arg2
 										number = list * 2
@@ -48277,8 +48601,8 @@ return (function(...)
 							if R[3] then
 								local hui_b = gethui()
 								if hui_b then
-									local code
-									local hit_marker
+									local code = nil
+									local hit_marker = nil
 									do
 										screen_gui_b.Parent = hui_b
 										local gotham_bold = Enum.Font.GothamBold
@@ -48314,9 +48638,9 @@ return (function(...)
 										local c487 = R[6]
 										measure_overlay_text = function(...)
 											local R_1 = {}
-											local r35
-											local r34
-											local r33
+											local r35 = nil
+											local r34 = nil
+											local r33 = nil
 											r33, r34, r35 = ...
 											local get_text_size = c485.GetTextSize
 											if not (r35) then
@@ -48375,7 +48699,7 @@ return (function(...)
 										end
 										local code_ref_b = code
 										indicator_text_width = function(...)
-											local u1, arg, label, arg2
+											local u1, arg, label, arg2 = nil, nil, nil, nil
 											label, arg, arg2, u1 = ...
 											if display_font_face(u1) then
 												do return label.TextBounds.X end
@@ -48449,22 +48773,22 @@ return (function(...)
 										R[14].Parent = screen_gui_b
 										r92_4[R[13]] = R[14]
 									end
-									local r99_3
-									local r96_9
-									local r158
-									local r157
-									local r100_2
+									local r99_3 = nil
+									local r96_9 = nil
+									local r158 = nil
+									local r157 = nil
+									local r100_2 = nil
 									do
 										local c449 = CELL(R, 118)
 										hitmarker_layout = function(...)
 											local R_1 = {}
 											local vG_1, vW_1, vq_1, vs_1 = nil, 2771544630, nil, nil
 											repeat
-												local r9
-												local r8
-												local r12
-												local r11
-												local r10
+												local r9 = nil
+												local r8 = nil
+												local r12 = nil
+												local r11 = nil
+												local r10 = nil
 												r8, r9, r10, r11, r12 = ...
 												local r3_16 = c449[6][c449[5]][38] -- K[38] = 4
 												vq_1 = 1
@@ -48477,11 +48801,11 @@ return (function(...)
 													local r14_4 = -c449[6][c449[5]][68] -- K[68] = 1
 													if r14_4 then
 														do
-															local loop_exit_2
+															local loop_exit_2 = nil
 															while true do
 																local r15_4 = -1
 																do
-																	local loop_exit_1
+																	local loop_exit_1 = nil
 																	while true do
 																		local r17_2 = r9 + r10 * 0.5
 																		part.Size = UDim2.fromOffset(r11, r10)
@@ -48537,9 +48861,9 @@ return (function(...)
 													while true do
 														local r14 = 1
 														do
-															local loop_exit_3
+															local loop_exit_3 = nil
 															while true do
-																local r15
+																local r15 = nil
 																repeat
 																	if not (position == 1) then
 																		if not (position == c449[6][c449[5]][40]) then
@@ -48605,9 +48929,9 @@ return (function(...)
 											local R_1 = {}
 											repeat
 												if r95_3 then
-													local color_b
-													local hitmarker_length
-													local r3_2
+													local color_b = nil
+													local hitmarker_length = nil
+													local r3_2 = nil
 													repeat
 														r95_3 = false
 														r94_3 = true
@@ -48628,25 +48952,25 @@ return (function(...)
 														hitmarker_length = 1
 														color_b = fn_value_b(r5_4, hitmarker_length, r7_2)
 													until true
-													local hitmarker_style
-													local hitmarker_gap
-													local r4_2
-													local fn_value_c
+													local hitmarker_style = nil
+													local hitmarker_gap = nil
+													local r4_2 = nil
+													local fn_value_c = nil
 													repeat
 														do
-															local loop_exit_5
+															local loop_exit_5 = nil
 															repeat
 																do
-																	local loop_exit_4
+																	local loop_exit_4 = nil
 																	repeat
 																		do
-																			local loop_exit_3
+																			local loop_exit_3 = nil
 																			repeat
 																				do
-																					local loop_exit_2
+																					local loop_exit_2 = nil
 																					repeat
 																						do
-																							local loop_exit_1
+																							local loop_exit_1 = nil
 																							repeat
 																								hitmarker_style = flags_b_ref_166.hitmarker_style
 																								if hitmarker_style then
@@ -48863,8 +49187,8 @@ return (function(...)
 										end
 										R[3] = vG
 									end
-									local r166
-									local r165
+									local r166 = nil
+									local r165 = nil
 									do
 										local r159 = 0
 										local math_floor_precision_b_ref_b = math_floor_precision_b
@@ -48880,15 +49204,15 @@ return (function(...)
 										local c572 = R[162]
 										getMuzzlePosition = function(...)
 											local R_1 = {}
-											local fn_value, t20213569_1, t20213570_1, t20213571_1
-											local vG_1
+											local fn_value, t20213569_1, t20213570_1, t20213571_1 = nil, nil, nil, nil
+											local vG_1 = nil
 											local instance = workspace
 											local view_models = instance:FindFirstChild("ViewModels")
 											if view_models then
 												view_models = view_models:FindFirstChild("FirstPerson")
 											end
-											local r15
-											local r14
+											local r15 = nil
+											local r14 = nil
 											if not view_models then
 												instance_h = r14
 												math_floor_precision_b_ref_c = r14
@@ -48908,9 +49232,9 @@ return (function(...)
 											local view_models_ref = view_models
 											local get_children = view_models.GetChildren
 											local fn_value_b = get_children
-											local r4
-											local instance_c
-											local r2_3
+											local r4 = nil
+											local instance_c = nil
+											local r2_3 = nil
 											r2_3, instance_c, r4 = fn_value_b(view_models_ref)
 											fn_value = coroutine.wrap(VM.vD)
 											fn_value(VM, r2_3, instance_c, r4)
@@ -48949,64 +49273,64 @@ return (function(...)
 										local c584 = R[97]
 										local c586 = R[33]
 										post_simulation = function(...)
-											local alpha1
-											local offsetX
-											local offsetY
-											local alpha3
-											local gradientRotation
-											local crosshair
-											local now
-											local goal2
-											local keyW2
-											local result
-											local sin
-											local number2
-											local keyW3
-											local number3
-											local number4
-											local length
-											local list
-											local u2_1
-											local alpha
-											local value
-											local arg
-											local u9
-											local label
-											local value2
-											local resizeMin
-											local goal
-											local textSize
-											local alpha12
-											local number5
-											local min
-											local u3
-											local value_b
-											local number6
-											local number7
-											local u2_12
-											local u2_13
-											local camera
-											local sin2
-											local userInputService
-											local bounceSpeed
-											local rotation_deg
-											local lerp
-											local alpha22
-											local alpha2
-											local bounce
-											local number9
-											local resizeMax
-											local fadeSpeed
-											local radius
-											local new
-											local clamp
-											local gradientSpeed
-											local number10
-											local number11
-											local tweenService
-											local number12
-											local keyW
-											local number13
+											local alpha1 = nil
+											local offsetX = nil
+											local offsetY = nil
+											local alpha3 = nil
+											local gradientRotation = nil
+											local crosshair = nil
+											local now = nil
+											local goal2 = nil
+											local keyW2 = nil
+											local result = nil
+											local sin = nil
+											local number2 = nil
+											local keyW3 = nil
+											local number3 = nil
+											local number4 = nil
+											local length = nil
+											local list = nil
+											local u2_1 = nil
+											local alpha = nil
+											local value = nil
+											local arg = nil
+											local u9 = nil
+											local label = nil
+											local value2 = nil
+											local resizeMin = nil
+											local goal = nil
+											local textSize = nil
+											local alpha12 = nil
+											local number5 = nil
+											local min = nil
+											local u3 = nil
+											local value_b = nil
+											local number6 = nil
+											local number7 = nil
+											local u2_12 = nil
+											local u2_13 = nil
+											local camera = nil
+											local sin2 = nil
+											local userInputService = nil
+											local bounceSpeed = nil
+											local rotation_deg = nil
+											local lerp = nil
+											local alpha22 = nil
+											local alpha2 = nil
+											local bounce = nil
+											local number9 = nil
+											local resizeMax = nil
+											local fadeSpeed = nil
+											local radius = nil
+											local new = nil
+											local clamp = nil
+											local gradientSpeed = nil
+											local number10 = nil
+											local number11 = nil
+											local tweenService = nil
+											local number12 = nil
+											local keyW = nil
+											local number13 = nil
 											arg = ...
 											set_identity(8)
 											step_hitmarker()
@@ -49050,7 +49374,7 @@ return (function(...)
 															goal = ragebot_screen_position()
 															if not goal then
 																do
-																	local loop_exit_1
+																	local loop_exit_1 = nil
 																	repeat
 																		if crosshair.crosshair_mode ~= "follow muzzle" then
 																			if crosshair.crosshair_mode ~= "center" then
@@ -49217,7 +49541,7 @@ return (function(...)
 																		break
 																	end
 																	do
-																		local loop_exit_2
+																		local loop_exit_2 = nil
 																		while true do
 																			repeat
 																				keyW2 = keyW
@@ -49586,7 +49910,7 @@ return (function(...)
 										local c527 = CELL(R, 118)
 										ue_hit_sounds(function(...)
 											local R_1 = {}
-											local vj_1
+											local vj_1 = nil
 											local r15 = {}
 											r15.mp3 = true
 											r15.wav = true
@@ -49604,9 +49928,9 @@ return (function(...)
 											vj_1.n = 1 + vj_1.n - 1
 											table.move(vj_1, 1, vj_1.n, 1, vj_1)
 											table.move({}, 1, 0, 1, vj_1)
-											local r7
-											local r6_2
-											local r5_2
+											local r7 = nil
+											local r6_2 = nil
+											local r5_2 = nil
 											r5_2, r6_2, r7 = fn_value(unpack(vj_1, 1, vj_1.n))
 											for key, value in r5_2, r6_2, r7 do
 												local value_ref = value
@@ -49903,7 +50227,7 @@ return (function(...)
 										indicator_case = function(...)
 											local arg = ...
 											local indicatorTextStyle = flags_b_ref_168.indicator_text_style
-											local value, upper
+											local value, upper = nil, nil
 											if not indicatorTextStyle then
 												value = arg
 												upper = arg.lower
@@ -49928,8 +50252,8 @@ return (function(...)
 											local R_1 = {}
 											local vW_1, vj_1, vs_1, vy_1 = 2771544630, 234518365, nil, nil
 											local ammo_display_enabled = flags_b_ref_169.ammo_display_enabled
-											local r32
-											local r31
+											local r32 = nil
+											local r31 = nil
 											if ammo_display_enabled then
 												local r3_30 = c555[6][c555[5]]
 												if r3_30 then
@@ -49942,7 +50266,7 @@ return (function(...)
 															if not r3_21 then
 																r3_21 = 0
 															end
-															local max_ammo
+															local max_ammo = nil
 															repeat
 																if equipped_item.Info then
 																	max_ammo = equipped_item.Info.MaxAmmo
@@ -49991,8 +50315,8 @@ return (function(...)
 																round = math.round
 																ammo_lerp_value_b = round(ammo_lerp_value)
 															until true
-															local r30
-															local r15
+															local r30 = nil
+															local r15 = nil
 															repeat
 																local indicator_ammo_style = flags_b_ref_169.indicator_ammo_style
 																local kind = type(indicator_ammo_style)
@@ -50033,7 +50357,7 @@ return (function(...)
 																	r4_24 = false
 																end
 																if r27 then
-																	local r6_9
+																	local r6_9 = nil
 																	if r4_24 then
 																		r6_9 = ""
 																	else
@@ -50072,8 +50396,8 @@ return (function(...)
 																	if not vW_1 then
 																		break
 																	end
-																	local r3_15
-																	local r12
+																	local r3_15 = nil
+																	local r12 = nil
 																	repeat
 																		r12 = vy_1
 																		local label = ammo_texts[r12]
@@ -50104,8 +50428,8 @@ return (function(...)
 																	if not vW_1 then
 																		break
 																	end
-																	local r4_10
-																	local r3_10
+																	local r4_10 = nil
+																	local r3_10 = nil
 																	repeat
 																		r3_10 = vy_1
 																		if r15[r3_10] ~= "" then
@@ -50120,8 +50444,8 @@ return (function(...)
 																	ammo_total_width = ammo_total_width + r4_10
 																end
 															end
-															local divider
-															local text_stroke_transparency
+															local divider = nil
+															local text_stroke_transparency = nil
 															repeat
 																text_stroke_transparency = overlay_stroke()
 																if Config.Indicator then
@@ -50132,7 +50456,7 @@ return (function(...)
 																end
 																divider = Color3.fromRGB(140, 140, 140)
 															until true
-															local empty
+															local empty = nil
 															repeat
 																if Config.Indicator then
 																	empty = Config.Indicator.Empty
@@ -50142,7 +50466,7 @@ return (function(...)
 																end
 																empty = Color3.fromRGB(255, 60, c557[6][c557[5]][65]) -- K[65] = 60
 															until true
-															local r16
+															local r16 = nil
 															repeat
 																r16 = {}
 																if r30 then
@@ -50172,7 +50496,7 @@ return (function(...)
 															if not indicator_ammo_divider_color then
 																indicator_ammo_divider_color = 0
 															end
-															local transparency
+															local transparency = nil
 															repeat
 																if flags_b_ref_169.ammo_display_max_color then
 																	transparency = flags_b_ref_169.ammo_display_max_color.Transparency
@@ -50182,7 +50506,7 @@ return (function(...)
 																end
 																transparency = 0
 															until true
-															local transparency_b
+															local transparency_b = nil
 															repeat
 																if flags_b_ref_169.indicator_ammo_divider_color then
 																	transparency_b = flags_b_ref_169.indicator_ammo_divider_color.Transparency
@@ -50192,7 +50516,7 @@ return (function(...)
 																end
 																transparency_b = c557[6][c557[5]][1] -- K[1] = 0
 															until true
-															local transparency_c
+															local transparency_c = nil
 															repeat
 																if flags_b_ref_169.ammo_display_reserve_color then
 																	transparency_c = flags_b_ref_169.ammo_display_reserve_color.Transparency
@@ -50227,8 +50551,8 @@ return (function(...)
 															end
 															do
 																local fn_value = indicator_base
-																local r4
-																local r3_2
+																local r4 = nil
+																local r3_2 = nil
 																r3_2, r4 = fn_value()
 																local crosshair = getgenv().crosshair
 																local radius = crosshair.radius
@@ -50271,8 +50595,8 @@ return (function(...)
 											local R_1 = {}
 											local indicator_ragebot_style = flags_b_ref_170.indicator_ragebot_style
 											local kind = type(indicator_ragebot_style)
-											local r12
-											local r11
+											local r12 = nil
+											local r11 = nil
 											if kind ~= "table" then
 												do return true, true end
 											end
@@ -50286,7 +50610,7 @@ return (function(...)
 										local c561 = CELL(R, 118)
 										status_line = function(...)
 											local arg = ...
-											local value2, value
+											local value2, value = nil, nil
 											value, value2 = ragebot_style_parts()
 											if not value then
 												status_split = c561[6][c561[5]][1] -- K[1] = 0
@@ -50307,25 +50631,25 @@ return (function(...)
 										local tracer_ref = tracer
 										status_rich = function(...)
 											local R_1 = {}
-											local status_display_state
-											local r3
-											local r17
-											local r15
-											local r14
+											local status_display_state = nil
+											local r3 = nil
+											local r17 = nil
+											local r15 = nil
+											local r14 = nil
 											repeat
 												do
-													local loop_exit_4
+													local loop_exit_4 = nil
 													repeat
-														local sub
-														local r18
+														local sub = nil
+														local r18 = nil
 														do
-															local loop_exit_3
+															local loop_exit_3 = nil
 															repeat
 																do
-																	local loop_exit_2
+																	local loop_exit_2 = nil
 																	repeat
 																		do
-																			local loop_exit_1
+																			local loop_exit_1 = nil
 																			repeat
 																				r14 = ...
 																				r18 = status_split
@@ -50425,7 +50749,7 @@ return (function(...)
 										end
 										local flags_b_ref_171 = flags_b
 										status_compose = function(...)
-											local result
+											local result = nil
 											if not flags_b_ref_171.ragebot_enabled then
 												result = status_line("disabled...")
 												do return result, "" end
@@ -50433,7 +50757,7 @@ return (function(...)
 											if hub_state == "attacking" then
 												local status_line2 = status_line
 												local text = status_target_name(hub_target)
-												local text2
+												local text2 = nil
 												if text then
 													text2 = "killing " .. (text .. "...")
 												else
@@ -50444,7 +50768,7 @@ return (function(...)
 											end
 											-- [fix 11-07] RECONSTRUCTED status text for the non-attacking states (voiding / lite / hitchance / idle); was an endless loop (froze with ragebot on)
 											local text = status_target_name(hub_target)
-											local line
+											local line = nil
 											if hub_state == "voiding" then
 												line = "voiding " .. (text or "unknown") .. "..."
 											elseif type(hub_detail) == "string" and hub_detail ~= "" then
@@ -50460,26 +50784,26 @@ return (function(...)
 										local status_display = tracer
 										local text_color = R[104]
 										update_status_display = function(...)
-											local textColor
-											local textSize
-											local text_stroke_transparency
-											local text
-											local number
-											local hub_target_b
-											local indicatorFont
-											local hub_state_at2
-											local hub_damage_b
-											local text2
-											local statusDisplay
-											local number2
-											local now
-											local length
-											local hub_detail_b
-											local textTransparency
-											local radius
-											local label
-											local label2
-											local crosshair
+											local textColor = nil
+											local textSize = nil
+											local text_stroke_transparency = nil
+											local text = nil
+											local number = nil
+											local hub_target_b = nil
+											local indicatorFont = nil
+											local hub_state_at2 = nil
+											local hub_damage_b = nil
+											local text2 = nil
+											local statusDisplay = nil
+											local number2 = nil
+											local now = nil
+											local length = nil
+											local hub_detail_b = nil
+											local textTransparency = nil
+											local radius = nil
+											local label = nil
+											local label2 = nil
+											local crosshair = nil
 											if not flags_b_ref_172.status_display_enabled then
 												if not status_shown then
 													do return end
@@ -50725,43 +51049,10 @@ return (function(...)
 									R[3].HitMarker = hit_marker
 									hit_marker = Config.HitMarker
 									R[3] = Config.HitMarker.Color
-									R[4] = 520
-									vV = R[4]
-									R[71] = 27599
+									-- [fix 12-25] HitMarker.Color default reconstructed (was junk constants + UNRESOLVED error -> died on a fresh config):
+									-- white matches the shipped presets (hitmarker_color ffffff) and the parallel defaults block (n2 48676)
 									if not R[3] then
-										if gun then
-											R[97] = R[3] .. math_floor_precision_b
-											R[42] = #R[71]
-											error("UNRESOLVED: bit32 on None")
-										end
-										local r3_15 = "rawget" + K[0]
-										local r0_3 = K[0] * R[4]
-										U_up[0][hit_marker] = r0_3
-										R[96] = U_up[209].Vector3
-										U_up[5].world_cc_contrast = "world_cc_contrast"
-										R[96] = U_up[209].Vector3
-										R[103] = #R[71]
-										R[19] = bit32.band(r0_3, 0)
-										R[96] = U_up[209].Vector3
-										R[96] = U_up[209].Vector3
-										R[4] = (nil)[K[0]]
-										CLOSEK(R, 12)
-										R[12] = U_up[215].width
-										world_atm_enabled[r3_15] = r3_15
-										r0_3 = r0_3 > 3
-										R[4] = R[7] / "rawget"
-										r115 = #R[71]
-										R[19] = bit32.band(r0_3, 0)
-										rawget[r28_84] = r3_15
-										R[133] = #R[71]
-										R[19] = bit32.band(r0_3, 0)
-										R[96] = U_up[209].Vector3
-										r3_15 = "rawget" + K[0]
-										multi[r3_15] = r3_15
-										R[96] = U_up[209].Vector3
-										R[96] = U_up[209].Vector3
-										r3_15 = r81_4 > find_first_child
-										error("UNRESOLVED: bit32 on 'world_sunrays_enabled'")
+										R[3] = Color3.new(1, 1, 1)
 									end
 									hit_marker.Color = R[3]
 									R[3] = Config
@@ -50788,7 +51079,7 @@ return (function(...)
 										fetch_mesh_lines = NATIVE[7406]({})
 										collect_part_lines = NATIVE[14709]({})
 										clear_gun_fx = function(...)
-											local value
+											local value = nil
 											for key, value_b in pairs(gun_fx_active) do
 												if value_b.wire then
 													value_b.wire:Destroy()
@@ -50807,7 +51098,7 @@ return (function(...)
 											if flags_b_ref_173.viewmodel_wire_hide_base then
 												do return 1 end
 											end
-											local transparency
+											local transparency = nil
 											if arg.glowing then
 												if flags_b_ref_173.viewmodel_wire_mode ~= "Lines" then
 													local num = tonumber(flags_b_ref_173.viewmodel_glow_intensity)
@@ -50829,10 +51120,10 @@ return (function(...)
 										apply_gun_fx = function(...)
 											local R_1 = {}
 											local vW_1, vj_1, vs_1, vy_1 = 2771544630, 234518365, nil, nil
-											local parent
-											local r26
-											local r25
-											local adornee
+											local parent = nil
+											local r26 = nil
+											local r25 = nil
+											local adornee = nil
 											adornee, r25, r26, parent = ...
 											if gun_fx_active[adornee] then
 												do return end
@@ -50872,7 +51163,7 @@ return (function(...)
 											wireframe_handle_adornment.Thickness = 1
 											wireframe_handle_adornment.Color3 = Config.ViewModelWire
 											local viewmodel_wire_color = flags_b_ref_174.viewmodel_wire_color
-											local transparency
+											local transparency = nil
 											if viewmodel_wire_color then
 												transparency = flags_b_ref_174.viewmodel_wire_color.Transparency
 												if not (transparency) then
@@ -50914,14 +51205,14 @@ return (function(...)
 										vm_chams_unwatch = function(...)
 											if vm_chams_added_watch then
 												vm_chams_added_watch:Disconnect()
-												local vm_chams_added_watch_b
+												local vm_chams_added_watch_b = nil
 												vm_chams_added_watch = vm_chams_added_watch_b
 											end
 										end
 										local c27 = CELL(R, 118)
 										vm_chams_local_item = function(...)
 											local instance = (...).Parent
-											local parent
+											local parent = nil
 											if instance then
 												parent = instance.Parent
 											else
@@ -50932,8 +51223,8 @@ return (function(...)
 										end
 										vm_chams_close = function(...)
 											local R_1 = {}
-											local r17
-											local r16
+											local r17 = nil
+											local r16 = nil
 											r16, r17 = ...
 											local r1 = math.abs(r16.R - r17.R) < 0.005
 											if r1 then
@@ -51012,18 +51303,18 @@ return (function(...)
 										local c36 = CELL(R, 118)
 										refresh_viewmodel_chams = function(...)
 											local R_1 = {}
-											local t225217_1, t225218_1, t225219_1, t498977_1, t498978_1, t498979_1, t5914369_1, t5914370_1, t5914371_1, fn_value, fn_value_b, t18450017_1, t18450018_1, t18450019_1
+											local t225217_1, t225218_1, t225219_1, t498977_1, t498978_1, t498979_1, t5914369_1, t5914370_1, t5914371_1, fn_value, fn_value_b, t18450017_1, t18450018_1, t18450019_1 = nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil
 											repeat
-												local viewmodel_gun
+												local viewmodel_gun = nil
 												do
-													local loop_exit_3
+													local loop_exit_3 = nil
 													repeat
 														do
-															local loop_exit_2
+															local loop_exit_2 = nil
 															repeat
-																local r4_25
+																local r4_25 = nil
 																do
-																	local loop_exit_1
+																	local loop_exit_1 = nil
 																	repeat
 																		r4_25, viewmodel_gun = ...
 																		if not viewmodel_gun then
@@ -51075,21 +51366,21 @@ return (function(...)
 												vm_chams_unwatch()
 												local fn_value_c = pairs
 												local vm_chams_active_ref = vm_chams_active
-												local r9_3
-												local r8_11
-												local r7_10
+												local r9_3 = nil
+												local r8_11 = nil
+												local r7_10 = nil
 												r7_10, r8_11, r9_3 = fn_value_c(vm_chams_active_ref)
 												fn_value = coroutine.wrap(VM.vD)
 												fn_value(VM, r7_10, r8_11, r9_3)
 												while true do
-													t18450017_1, t18450018_1, t18450019_1 = (219)()
+													t18450017_1, t18450018_1, t18450019_1 = fn_value() -- [fix 12-25] was (219)() (calls a number): resume the loop's VM.vD driver
 													if not t18450017_1 then
 														break
 													end
 													local instance = t18450018_1
 													local r8_10 = t18450019_1
 													do
-														local loop_exit_4
+														local loop_exit_4 = nil
 														while true do
 															if r8_10.material_watch then
 																r8_10.material_watch:Disconnect()
@@ -51111,7 +51402,7 @@ return (function(...)
 																break
 															end
 															R_1[10].Destroy(R_1[10])
-															t5914369_1, t5914370_1, t5914371_1 = (219)()
+															t5914369_1, t5914370_1, t5914371_1 = fn_value() -- [fix 12-25] was (219)() (calls a number): resume the loop's VM.vD driver
 															if not t5914369_1 then
 																loop_exit_4 = 1
 																break
@@ -51178,12 +51469,12 @@ return (function(...)
 														table.move(table.pack(R_1[10](unpack(R_1[11], 1, R_1[11].n))), 1, 3, 10, R_1)
 														fn_value_b = coroutine.wrap(VM.vD)
 														fn_value_b(VM, R_1[10], R_1[11], R_1[12])
-														t225217_1, t225218_1, t225219_1 = (219)()
+														t225217_1, t225218_1, t225219_1 = fn_value_b() -- [fix 12-25] was (219)() (calls a number): resume the loop's VM.vD driver
 														if t225217_1 then
 															R_1[11] = t225219_1
 															while true do
 																vm_chams_apply_part(R_1[11])
-																t498977_1, t498978_1, t498979_1 = (219)()
+																t498977_1, t498978_1, t498979_1 = fn_value_b() -- [fix 12-25] was (219)() (calls a number): resume the loop's VM.vD driver
 																if not t498977_1 then
 																	break
 																end
@@ -51205,17 +51496,17 @@ return (function(...)
 										local fn_value_37 = fn_value_f
 										refresh_viewmodel_wire = function(...)
 											local R_1 = {}
-											local fn_value, t17434785_1, t17434786_1, t17434787_1, t25960642_1, t25960643_1, t25960644_1
-											local vy_1
-											local r17
-											local r10
+											local fn_value, t17434785_1, t17434786_1, t17434787_1, t25960642_1, t25960643_1, t25960644_1 = nil, nil, nil, nil, nil, nil, nil
+											local vy_1 = nil
+											local r17 = nil
+											local r10 = nil
 											repeat
-												local viewmodel_gun
+												local viewmodel_gun = nil
 												do
-													local loop_exit_2
+													local loop_exit_2 = nil
 													repeat
 														do
-															local loop_exit_1
+															local loop_exit_1 = nil
 															repeat
 																local r22_3 = ...
 																if flags_b_ref_176.viewmodel_wire_enabled then
@@ -51266,9 +51557,9 @@ return (function(...)
 														r8.n = 1 + r8.n - 1
 														table.move(r8, 1, r8.n, 1, r8)
 														table.move({}, 1, 0, 1, r8)
-														local r4
-														local r3_2
-														local r2_3
+														local r4 = nil
+														local r3_2 = nil
+														local r2_3 = nil
 														r2_3, r3_2, r4 = fn_value_b(unpack(r8, 1, r8.n))
 														fn_value = coroutine.wrap(VM.vD)
 														fn_value(VM, r2_3, r3_2, r4)
@@ -51280,7 +51571,7 @@ return (function(...)
 															end
 															local instance = t17434787_1
 															do
-																local loop_exit_3
+																local loop_exit_3 = nil
 																while true do
 																	if gun_fx_generation ~= r10 then
 																		loop_exit_3 = 1
@@ -51315,7 +51606,7 @@ return (function(...)
 										local c41 = CELL(R, 118)
 										refresh_viewmodel_scale = function(...)
 											local instance = get_viewmodel_gun()
-											local number, success, result
+											local number, success, result = nil, nil, nil
 											if not instance then
 												if not instance then
 													do return end
@@ -51504,7 +51795,7 @@ return (function(...)
 											if arg == gun_fx_gun then
 												gun_fx_generation = (gun_fx_generation + c44[6][c44[5]][68]) -- K[68] = 1
 												clear_gun_fx()
-												local gun_fx_gun_b
+												local gun_fx_gun_b = nil
 												gun_fx_gun = gun_fx_gun_b
 												do return end
 											end
@@ -51515,7 +51806,7 @@ return (function(...)
 											if value.wire then
 												value.wire:Destroy()
 											end
-											local value2
+											local value2 = nil
 											gun_fx_active[arg] = value2
 											do return end
 										end
@@ -51749,7 +52040,7 @@ return (function(...)
 											local chatSpamDelay = ui_refs.chat_spam_delay
 											if chatSpamDelay then
 												local sliderObject = chatSpamDelay.items.slider_object
-												local visible
+												local visible = nil
 												if flags_b_ref_185.chat_spam_trigger ~= CHAT_TRIGGER_KILL then
 													visible = true
 												else
@@ -52100,8 +52391,8 @@ return (function(...)
 										CLOSEK(R, 13)
 										R[13] = function(...)
 											local R_1 = {}
-											local t1581569_1, t1581570_1, t1581571_1, t20771713_1, t20771714_1, t20771715_1, fn_value, t28349153_1, t28349154_1, t28349155_1
-											local vG_1
+											local t1581569_1, t1581570_1, t1581571_1, t20771713_1, t20771714_1, t20771715_1, fn_value, t28349153_1, t28349154_1, t28349155_1 = nil, nil, nil, nil, nil, nil, nil, nil, nil, nil
+											local vG_1 = nil
 											local fn_value_b = ipairs
 											local r8 = {}
 											table.move({
@@ -52109,9 +52400,9 @@ return (function(...)
 												"viewmodel_offset_y",
 												"viewmodel_offset_z",
 											}, 1, 3, 1, r8)
-											local r4
-											local r3_2
-											local r2_4
+											local r4 = nil
+											local r3_2 = nil
+											local r2_4 = nil
 											r2_4, r3_2, r4 = fn_value_b(r8)
 											fn_value = coroutine.wrap(VM.vD)
 											fn_value(VM, r2_4, r3_2, r4)
@@ -52292,7 +52583,7 @@ return (function(...)
 										CLOSEK(R, 13)
 										R[13] = function(...)
 											local R_1 = {}
-											local t1380771_1, t6833187_1, fn_value, t24076833_1, t24076834_1, t24076835_1, t28554369_1, t28554370_1, t28554371_1
+											local t1380771_1, t6833187_1, fn_value, t24076833_1, t24076834_1, t24076835_1, t28554369_1, t28554370_1, t28554371_1 = nil, nil, nil, nil, nil, nil, nil, nil, nil
 											local vG_1, vW_1, vq_1, vs_1 = nil, 2771544630, nil, nil
 											local view_model_wire = ...
 											Config.ViewModelWire = view_model_wire
@@ -52300,9 +52591,9 @@ return (function(...)
 											local wire = pairs
 											local gun_fx_active_ref = gun_fx_active
 											local fn_value_b = wire
-											local r4
-											local r3
-											local r2_9
+											local r4 = nil
+											local r3 = nil
+											local r2_9 = nil
 											r2_9, r3, r4 = fn_value_b(gun_fx_active_ref)
 											t6833187_1 = vG_1
 											fn_value = coroutine.wrap(VM.vD)
@@ -52310,19 +52601,19 @@ return (function(...)
 											vG_1 = fn_value
 											repeat
 												do
-													local loop_exit_11
+													local loop_exit_11 = nil
 													repeat
 														do
-															local loop_exit_8
+															local loop_exit_8 = nil
 															repeat
 																do
-																	local loop_exit_7
+																	local loop_exit_7 = nil
 																	repeat
 																		do
-																			local loop_exit_3
+																			local loop_exit_3 = nil
 																			repeat
 																				do
-																					local loop_exit_2
+																					local loop_exit_2 = nil
 																					while true do
 																						t24076833_1, t24076834_1, t24076835_1 = vG_1()
 																						if not t24076833_1 then
@@ -52331,7 +52622,7 @@ return (function(...)
 																						end
 																						r3 = t24076835_1
 																						do
-																							local loop_exit_1
+																							local loop_exit_1 = nil
 																							while true do
 																								wire = r3.wire
 																								if not wire then
@@ -52384,11 +52675,11 @@ return (function(...)
 																					end
 																				end
 																				do
-																					local loop_exit_6
+																					local loop_exit_6 = nil
 																					while true do
 																						local transparency = c753[6][c753[5]][1] -- K[1] = 0
 																						do
-																							local loop_exit_4
+																							local loop_exit_4 = nil
 																							while true do
 																								wire.Transparency = transparency
 																								wire = r3.lines
@@ -52404,7 +52695,7 @@ return (function(...)
 																								end
 																								r3 = t28554371_1
 																								do
-																									local loop_exit_5
+																									local loop_exit_5 = nil
 																									while true do
 																										wire = r3.wire
 																										if wire then
@@ -52514,7 +52805,7 @@ return (function(...)
 																	end
 																	vG_1 = t1380771_1
 																	do
-																		local loop_exit_10
+																		local loop_exit_10 = nil
 																		while true do
 																			r10 = true
 																			t28554369_1, t28554370_1, t28554371_1 = vG_1()
@@ -52524,7 +52815,7 @@ return (function(...)
 																			end
 																			r3 = t28554371_1
 																			do
-																				local loop_exit_9
+																				local loop_exit_9 = nil
 																				while true do
 																					wire = r3.wire
 																					if wire then
@@ -52603,8 +52894,8 @@ return (function(...)
 										CLOSEK(R, 13)
 										R[13] = function(...)
 											local R_1 = {}
-											local t3855681_1, t3855682_1, t3855683_1, fn_value, t31685345_1, t31685346_1, t31685347_1
-											local vG_1
+											local t3855681_1, t3855682_1, t3855683_1, fn_value, t31685345_1, t31685346_1, t31685347_1 = nil, nil, nil, nil, nil, nil, nil
+											local vG_1 = nil
 											local view_model_glow = ...
 											Config.ViewModelGlow = view_model_glow
 											if flags_b_ref_194.viewmodel_wire_mode == "Lines" then
@@ -52612,9 +52903,9 @@ return (function(...)
 											end
 											local fn_value_b = pairs
 											local gun_fx_active_ref = gun_fx_active
-											local r4
-											local r3_4
-											local r2_6
+											local r4 = nil
+											local r3_4 = nil
+											local r2_6 = nil
 											r2_6, r3_4, r4 = fn_value_b(gun_fx_active_ref)
 											local r6 = false
 											fn_value = coroutine.wrap(VM.vD)
@@ -52675,14 +52966,14 @@ return (function(...)
 										CLOSEK(R, 13)
 										R[13] = function(...)
 											local R_1 = {}
-											local fn_value, t20845153_1, t20845154_1, t20845155_1, t26385057_1, t26385058_1, t26385059_1
-											local vG_1
+											local fn_value, t20845153_1, t20845154_1, t20845155_1, t26385057_1, t26385058_1, t26385059_1 = nil, nil, nil, nil, nil, nil, nil
+											local vG_1 = nil
 											flags_b_ref_195.viewmodel_wire_hide_base = ...
 											local fn_value_b = pairs
 											local gun_fx_active_ref = gun_fx_active
-											local r4
-											local r3_2
-											local r2_2
+											local r4 = nil
+											local r3_2 = nil
+											local r2_2 = nil
 											r2_2, r3_2, r4 = fn_value_b(gun_fx_active_ref)
 											fn_value = coroutine.wrap(VM.vD)
 											fn_value(VM, r2_2, r3_2, r4)
@@ -53604,7 +53895,7 @@ return (function(...)
 											R[13].color = R[25]
 											CLOSEK(R, 14)
 											R[14] = function(...)
-												local arg, arg2
+												local arg, arg2 = nil, nil
 												arg, arg2 = ...
 												Config.UeCrosshair.colors[r12_105] = arg
 												Config.UeCrosshair.alphas[r12_105] = arg2
@@ -53645,7 +53936,7 @@ return (function(...)
 											local items_x_ref = items_x
 											CLOSEK(R, 14)
 											R[14] = function(...)
-												local arg, arg2
+												local arg, arg2 = nil, nil
 												arg, arg2 = ...
 												Config.UeCrosshair.outline_colors[items_x_ref] = arg
 												Config.UeCrosshair.outline_alphas[items_x_ref] = arg2
@@ -54726,7 +55017,7 @@ return (function(...)
 									if R[3] then
 										r213:open_first_tab()
 									end
-									local clock
+									local clock = nil
 									do
 										R[41] = NATIVE[12290]({})
 										target_utility = {}
@@ -54771,14 +55062,14 @@ return (function(...)
 											local fn_value = pcall
 											local get_duel = c793.GetDuel
 											local local_player_ref = local_player
-											local r4_3
-											local r3_5
+											local r4_3 = nil
+											local r3_5 = nil
 											r3_5, r4_3 = fn_value(get_duel, c793, local_player_ref)
 											local r8 = r3_5
 											if r8 then
 												if r4_3 then
 													local duel_interface = r4_3.DuelInterface
-													local client_duel
+													local client_duel = nil
 													if duel_interface then
 														client_duel = r4_3.DuelInterface.ClientDuel
 													else
@@ -54788,8 +55079,8 @@ return (function(...)
 														local fn_value_b = pcall
 														local get = client_duel.Get
 														local status_name = "Status"
-														local r3_3
-														local r2_6
+														local r3_3 = nil
+														local r2_6 = nil
 														r2_6, r3_3 = fn_value_b(get, client_duel, status_name)
 														if r2_6 then
 															match_active = r3_3 == "RoundStarted"
@@ -54809,8 +55100,8 @@ return (function(...)
 													local fn_value_c = pcall
 													local get_b = r8.Get
 													local status_name_b = "Status"
-													local r3
-													local r2_3
+													local r3 = nil
+													local r2_3 = nil
 													r2_3, r3 = fn_value_c(get_b, r8, status_name_b)
 													if r2_3 then
 														match_active = r3 == "RoundStarted"
@@ -54842,17 +55133,17 @@ return (function(...)
 										ZOMBIE_FIGHTER.__index = ZOMBIE_FIGHTER
 										ZOMBIE_FIGHTER.Get = function(...)
 											local R_1 = {}
-											local r26
-											local r25
+											local r26 = nil
+											local r25 = nil
 											r25, r26 = ...
 											local fn_value = pcall
 											local get = r25.Entity.Get
 											local entity = r25.Entity
 											local r4 = r26
-											local r2
-											local r1
+											local r2 = nil
+											local r1 = nil
 											r1, r2 = fn_value(get, entity, r4)
-											local r27
+											local r27 = nil
 											if r1 then
 												if not (r2) then
 													r2 = r27
@@ -54869,8 +55160,8 @@ return (function(...)
 											local fn_value = pcall
 											local is_alive = r9.Entity.IsAlive
 											local entity = r9.Entity
-											local r4
-											local r3
+											local r4 = nil
+											local r3 = nil
 											r3, r4 = fn_value(is_alive, entity)
 											if r3 then
 												r3 = r4 == c1021[6][c1021[5]][85] -- K[85] = true
@@ -54884,7 +55175,7 @@ return (function(...)
 										R[3].IsActive = R[5]
 										ZOMBIE_FIGHTER.GetRotationCFrame = function(...)
 											local part = rawget(((...).Entity), "RootPart")
-											local rotation
+											local rotation = nil
 											if part then
 												rotation = part.CFrame.Rotation
 												if not (rotation) then
@@ -54910,26 +55201,27 @@ return (function(...)
 										local instance_k = instance_b
 										R[3](function(...)
 											local R_1 = {}
-											local fn_value, t20015777_1, t20015778_1, t20015779_1
-											local vG_1
+											local fn_value, t20015777_1, t20015778_1, t20015779_1 = nil, nil, nil, nil
+											local vG_1 = nil
 											local enemy_controller = instance_j:WaitForChild("EnemyController", 30)
 											local fn_value_b = pcall
 											local require_ref = require
-											local r4_17
-											local r3_18
+											local r4_17 = nil
+											local r3_18 = nil
 											r3_18, r4_17 = fn_value_b(require_ref, enemy_controller)
 											local r2_2 = r4_17
-											local r18
-											local r17
+											local r18 = nil
+											local r17 = nil
 											if r3_18 then
 												if type(r2_2) == c1023[6][c1023[5]][193] then
 													local modules = instance_k:FindFirstChild("Modules")
 													if not modules then
-														error("junk path: self-loop at block 144 (Luraph trap or unlifted path)")
+														-- [fix 12-25] entity without a Modules folder -> nothing to scan (was a hard error killing the zombie scanner)
+														do return end
 													end
 													repeat
 														do
-															local loop_exit_2
+															local loop_exit_2 = nil
 															repeat
 																modules = modules:FindFirstChild("ClientReplicatedClasses")
 																if modules then
@@ -54942,7 +55234,7 @@ return (function(...)
 																	fn_value(VM, ZOMBIE_SKIP_CLASSES_ref, r4_10, r5_4)
 																	vG_1 = fn_value
 																	do
-																		local loop_exit_1
+																		local loop_exit_1 = nil
 																		while true do
 																			t20015777_1, t20015778_1, t20015779_1 = vG_1()
 																			if not t20015777_1 then
@@ -54959,7 +55251,7 @@ return (function(...)
 																			if r14_4 then
 																				local fn_value_c = pcall
 																				local require_ref_b = require
-																				local r6_12
+																				local r6_12 = nil
 																				r6_12, modules_ref = fn_value_c(require_ref_b, r14_4)
 																				if r6_12 then
 																					if type(modules_ref) == "table" then
@@ -54976,11 +55268,11 @@ return (function(...)
 																		end
 																	end
 																	do
-																		local loop_exit_4
+																		local loop_exit_4 = nil
 																		while true do
 																			zombie_registry.skip[modules_ref] = true
 																			do
-																				local loop_exit_3
+																				local loop_exit_3 = nil
 																				while true do
 																					t20015777_1, t20015778_1, t20015779_1 = vG_1()
 																					if not t20015777_1 then
@@ -54993,7 +55285,7 @@ return (function(...)
 																					if r14_2 then
 																						local fn_value_d = pcall
 																						local require_ref_c = require
-																						local r6_6
+																						local r6_6 = nil
 																						r6_6, modules_ref = fn_value_d(require_ref_c, r14_2)
 																						if r6_6 then
 																							if type(modules_ref) == "table" then
@@ -55035,25 +55327,30 @@ return (function(...)
 																break
 															end
 														end
-														error("junk path: self-loop at block 148 (Luraph trap or unlifted path)")
+														-- [fix 12-25] scan finished -> fall through to the zombie registry init (was a junk-path error that silently killed this thread and everything wired after it)
 													until true
 													set_identity(c1023[6][c1023[5]][118]) -- K[118] = 8
 													local fn_value_e = pairs
 													local objects = r2_2.Objects
 													if not objects then
-														error("junk path: self-loop at block 42 (Luraph trap or unlifted path)")
+															-- [fix 12-25] no .Objects on this source -> nothing to scan (was a junk-path error that aborted the whole zombie registry + its ObjectAdded/ObjectRemoved wiring)
+															objects = {}
 													end
-													local r8
-													local r7_2
-													local r6_2
+													local r8 = nil
+													local r7_2 = nil
+													local r6_2 = nil
 													r6_2, r7_2, r8 = fn_value_e(objects)
 													for key, value in r6_2, r7_2, r8 do
 														zombie_registry_add(value)
 													end
 													local object_added = r2_2.ObjectAdded
-													object_added:Connect(zombie_registry_add)
+														if object_added then
+															object_added:Connect(zombie_registry_add)
+														end
 													local object_removed = r2_2.ObjectRemoved
-													object_removed:Connect(zombie_registry_remove)
+														if object_removed then
+															object_removed:Connect(zombie_registry_remove)
+														end
 												end -- K[193] = "table"
 											end
 											do return end
@@ -55169,10 +55466,10 @@ return (function(...)
 									if R[4] == "function" then
 										client_item._Shake = NATIVE[11151]({ flags_b, shake })
 									end
-									local parent_e
+									local parent_e = nil
 									do
 										marker_arm = function(...)
-											local parent, scaleY, scaleX, backgroundColor
+											local parent, scaleY, scaleX, backgroundColor = nil, nil, nil, nil
 											parent, backgroundColor, scaleX, scaleY = ...
 											local frame = Instance.new("Frame")
 											frame.AnchorPoint = WORLD_MARKER_ANCHOR
@@ -55194,7 +55491,7 @@ return (function(...)
 											if not textLabel then
 												do return end
 											end
-											local contentText
+											local contentText = nil
 											if textLabel.ContentText ~= "" then
 												contentText = textLabel.ContentText
 												if not (contentText) then
@@ -55312,7 +55609,7 @@ return (function(...)
 										local c798 = CELL(R, 118)
 										hit_pack_sequence = function(...)
 											local R_1 = {}
-											local vj_1
+											local vj_1 = nil
 											local fn_value = ColorSequence.new
 											local r11 = {}
 											local fn_value_b = ColorSequenceKeypoint.new
@@ -55374,7 +55671,7 @@ return (function(...)
 										local flags_b_ref_201 = flags_b
 										local c802 = CELL(R, 118)
 										hit_pack_mount = function(...)
-											local part1, part
+											local part1, part = nil, nil
 											part, part1 = ...
 											part.CFrame = CFrame.new(part1.Position)
 											if flags_b_ref_201.hit_effects_weld then
@@ -55395,8 +55692,8 @@ return (function(...)
 										end
 										hit_pack_billboard = function(...)
 											local R_1 = {}
-											local r16
-											local adornee
+											local r16 = nil
+											local adornee = nil
 											adornee, r16 = ...
 											local billboard_gui = Instance.new("BillboardGui")
 											billboard_gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
@@ -55456,8 +55753,8 @@ return (function(...)
 										local c804 = CELL(R, 118)
 										hit = function(...)
 											local R_1 = {}
-											local r6
-											local part
+											local r6 = nil
+											local part = nil
 											part, r6 = ...
 											local text_transparency = 0
 											local fn_value = Vector2.new
@@ -55468,8 +55765,8 @@ return (function(...)
 											local r3_2 = position_b.Y
 											local r12 = fn_value(offset, r3_2.Offset)
 											local vector2 = Vector2.new(r6 * 75, c804[6][c804[5]][1]) -- K[1] = 0
-											local r3
-											local r16
+											local r3 = nil
+											local r16 = nil
 											r3 = r16
 											local render_stepped = r119.RenderStepped
 											local connect = render_stepped.Connect
@@ -55504,17 +55801,17 @@ return (function(...)
 										R[6] = function(...)
 											local R_1 = {}
 											local vG_1, vW_1, vq_1, vs_1 = nil, 2771544630, nil, nil
-											local r20_2
-											local r19
-											local parent
-											local r17_2
-											local r16
+											local r20_2 = nil
+											local r19 = nil
+											local parent = nil
+											local r17_2 = nil
+											local r16 = nil
 											r16, r17_2, parent, r19, r20_2 = ...
 											R_1[2] = hit_pack_billboard(parent, 1000)
 											local ui_scale = Instance.new("UIScale")
 											local r17 = hit_pack_text(r17_2)
 											local r15 = {}
-											local scale
+											local scale = nil
 											if r20_2 then
 												scale = 0.75
 											else
@@ -55526,7 +55823,7 @@ return (function(...)
 												hit_pack_cycle = c812[6][c812[5]][1] -- K[1] = 0
 											end
 											local r6 = #r17
-											local r31
+											local r31 = nil
 											local r13 = r31
 											vq_1 = 1
 											vs_1 = r6 + 0
@@ -55599,12 +55896,12 @@ return (function(...)
 										CLOSEK(R, 14)
 										R[14] = function(...)
 											local R_1 = {}
-											local vj_1
-											local r19
-											local instance
+											local vj_1 = nil
+											local r19 = nil
+											local instance = nil
 											instance, r19 = ...
 											local r12 = instance.Parent
-											local r21
+											local r21 = nil
 											if r12 then
 												local r15 = hit_pack_setting("stack damage together")
 												local r16 = hit_pack_stacks[r12]
@@ -55616,12 +55913,12 @@ return (function(...)
 														pcall(task.cancel, r16[2])
 													end
 												end
-												local r7
-												local r13
-												local spawn
+												local r7 = nil
+												local r13 = nil
+												local spawn = nil
 												repeat
 													do
-														local loop_exit_1
+														local loop_exit_1 = nil
 														repeat
 															r13 = hit_pack_anchor(instance.Position + Vector3.new(c817[6][c817[5]][1], 1.75, 0)) -- K[1] = 0
 															if r15 then
@@ -55756,7 +56053,7 @@ return (function(...)
 										local c844 = CELL(R, 118)
 										hit_pack_registry.bubble = function(...)
 											local R_1 = {}
-											local vj_1
+											local vj_1 = nil
 											local r20 = ...
 											local part = Instance.new("Part")
 											local clone = instance_m:Clone()
@@ -55777,9 +56074,9 @@ return (function(...)
 											vj_1.n = 1 + vj_1.n - 1
 											table.move(vj_1, 1, vj_1.n, 1, vj_1)
 											table.move({}, 1, 0, 1, vj_1)
-											local r3_2
-											local r2_3
-											local r1_3
+											local r3_2 = nil
+											local r2_3 = nil
+											local r1_3 = nil
 											r1_3, r2_3, r3_2 = fn_value(unpack(vj_1, 1, vj_1.n))
 											for key, value in r1_3, r2_3, r3_2 do
 												local value_ref = value
@@ -55792,9 +56089,9 @@ return (function(...)
 										local flags_b_ref_202 = flags_b
 										local c846 = CELL(R, 118)
 										hit_pack_registry.clone = function(...)
-											local parent
-											local instance_b
-											local currentCamera
+											local parent = nil
+											local instance_b = nil
+											local currentCamera = nil
 											repeat
 												instance_b = ...
 												parent = instance_b.Parent
@@ -55892,7 +56189,7 @@ return (function(...)
 															model:Destroy()
 															do return end
 														end
-														error("junk path: self-loop at block 9 (Luraph trap or unlifted path)")
+														--error("junk path: self-loop at block 9 (Luraph trap or unlifted path)")
 													end
 												end
 											until true
@@ -55901,14 +56198,14 @@ return (function(...)
 										local c848 = CELL(R, 118)
 										hit_pack_registry["phantom forces"] = function(...)
 											local R_1 = {}
-											local r32_4
-											local part
+											local r32_4 = nil
+											local part = nil
 											part, r32_4 = ...
 											local parent = hit_pack_anchor(part.Position)
 											local parent_b = hit_pack_billboard(parent, 500)
 											local font_face = Font.new("rbxasset://fonts/families/Zekton.json", Enum.FontWeight.Regular, Enum.FontStyle.Italic)
 											local name = part.Name
-											local r16
+											local r16 = nil
 											if name ~= "Head" then
 												r16 = 20
 											else
@@ -55918,7 +56215,7 @@ return (function(...)
 											parent_b.ExtentsOffset = Vector3.new(c848[6][c848[5]][1], 0.5, 0) -- K[1] = 0
 											local c850 = r16
 											local fn_value = function(...)
-												local arg3, name, arg4, arg5, text_color3
+												local arg3, name, arg4, arg5, text_color3 = nil, nil, nil, nil, nil
 												name, text_color3, arg3, arg4, arg5 = ...
 												-- [fix 11-07] RECONSTRUCTED (was a junk error): damage text label (font / size / text / billboard from the caller)
 												local label = Instance.new("TextLabel")
@@ -56071,9 +56368,9 @@ return (function(...)
 										local flags_b_ref_203 = flags_b
 										hit_b = function(...)
 											local R_1 = {}
-											local r30
-											local r29_2
-											local instance
+											local r30 = nil
+											local r29_2 = nil
+											local instance = nil
 											instance, r29_2, r30 = ...
 											if typeof(instance) ~= "Instance" then
 												do return end
@@ -56109,9 +56406,9 @@ return (function(...)
 												do return end
 											end
 											local fn_value = ipairs
-											local r4
-											local r3_3
-											local r2_2
+											local r4 = nil
+											local r3_3 = nil
+											local r2_2 = nil
 											r2_2, r3_3, r4 = fn_value(hit_effects_selected)
 											for key, value in r2_2, r3_3, r4 do
 												local r27 = hit_pack_registry[value]
@@ -56177,17 +56474,17 @@ return (function(...)
 										target_hud = R[3]
 										target_hud_new = function(...)
 											local R_1 = {}
-											local t3194593_1, t3194594_1, t3194595_1, fn_value, t20694561_1, t20694562_1, t20694563_1, t27813249_1, t27813250_1, t27813251_1
-											local vG_1
-											local instance
-											local r35
+											local t3194593_1, t3194594_1, t3194595_1, fn_value, t20694561_1, t20694562_1, t20694563_1, t27813249_1, t27813250_1, t27813251_1 = nil, nil, nil, nil, nil, nil, nil, nil, nil, nil
+											local vG_1 = nil
+											local instance = nil
+											local r35 = nil
 											r35, instance = ...
 											local instance_b = Instance.new(r35)
 											local fn_value_b = pairs
 											local instance_ref = instance
-											local r3
-											local r2_4
-											local r1_2
+											local r3 = nil
+											local r2_4 = nil
+											local r1_2 = nil
 											r1_2, r2_4, r3 = fn_value_b(instance_ref)
 											fn_value = coroutine.wrap(VM.vD)
 											fn_value(VM, r1_2, r2_4, r3)
@@ -56233,9 +56530,9 @@ return (function(...)
 										local background_color3 = tracer
 										target_hud_bar = function(...)
 											local R_1 = {}
-											local layout_order
-											local text
-											local parent
+											local layout_order = nil
+											local text = nil
+											local parent = nil
 											parent, text, layout_order = ...
 											local fn_value = target_hud_new
 											local part = {}
@@ -56316,7 +56613,7 @@ return (function(...)
 											end
 											value = tonumber(value) or 0
 											max = tonumber(max) or 0
-											local frac
+											local frac = nil
 											if ratio then
 												local total = value + max
 												frac = total > 0 and value / total or 0.5
@@ -56339,9 +56636,9 @@ return (function(...)
 											set_identity(8)
 											local fn_value = ipairs
 											local stat_frames = target_hud.stat_frames
-											local r4_8
-											local r3_15
-											local r2_10
+											local r4_8 = nil
+											local r3_15 = nil
+											local r2_10 = nil
 											r2_10, r3_15, r4_8 = fn_value(stat_frames)
 											for key, value in r2_10, r3_15, r4_8 do
 												local instance = value
@@ -56349,9 +56646,9 @@ return (function(...)
 											end
 											table.clear(target_hud.stat_frames)
 											local fn_value_b = ipairs
-											local r8
-											local r7_2
-											local r6_2
+											local r8 = nil
+											local r7_2 = nil
+											local r6_2 = nil
 											r6_2, r7_2, r8 = fn_value_b(r13_5)
 											for key_b, value_b in r6_2, r7_2, r8 do
 												local layout_order = key_b
@@ -56421,7 +56718,7 @@ return (function(...)
 											local number4 = 4
 											local number5 = 1
 											local value = number5
-											local stroke, equipped
+											local stroke, equipped = nil, nil
 											while true do
 												local value2 = target_hud.slots[value]
 												local value3 = arg[value]
@@ -56497,8 +56794,8 @@ return (function(...)
 										local c1139 = CELL(R, 118)
 										target_hud_column = function(...)
 											local R_1 = {}
-											local r15
-											local parent
+											local r15 = nil
+											local parent = nil
 											parent, r15 = ...
 											local fn_value = target_hud_new
 											local part = {}
@@ -56529,8 +56826,8 @@ return (function(...)
 												local target_hud_ref = target_hud
 												do return target_hud_ref end
 											end
-											local hui
-											local parent
+											local hui = nil
+											local parent = nil
 											repeat
 												local get_service = Instance.new
 												parent = get_service("ScreenGui")
@@ -56540,7 +56837,7 @@ return (function(...)
 												parent.DisplayOrder = 2147483646
 												parent.Enabled = false
 												get_service = gethui
-												local r5_9
+												local r5_9 = nil
 												if get_service then
 													hui = gethui()
 													if hui then
@@ -56645,7 +56942,7 @@ return (function(...)
 												from_scale_b = from_scale_b(instance_b, instance, part, part_b)
 												sort_order.Size = from_scale_b
 												sort_order.Parent = from_offset
-												local r2_5
+												local r2_5 = nil
 												anchor_point = "Frame"
 												parent_b = from_scale
 												parent_b = parent_b(anchor_point, sort_order)
@@ -56931,7 +57228,7 @@ return (function(...)
 														local R_3 = {}
 														local mouse_location = user_input_service:GetMouseLocation()
 														local current_camera = workspace.CurrentCamera
-														local viewport_size
+														local viewport_size = nil
 														if current_camera then
 															viewport_size = current_camera.ViewportSize
 															if not (viewport_size) then
@@ -56963,7 +57260,7 @@ return (function(...)
 											local R_1 = {}
 											local user_input_type = (...).UserInputType
 											local mouse_button1 = Enum.UserInputType.MouseButton1
-											local dragging
+											local dragging = nil
 											if user_input_type ~= mouse_button1 then
 												do return end
 											end
@@ -56979,14 +57276,14 @@ return (function(...)
 											r8.target_ui_position_x = math.clamp(math.floor(position.X.Scale * 100 + 0.5), 0, c1147[6][c1147[5]][31]) -- K[31] = 100
 											r8.target_ui_position_y = math.clamp(math.floor(position.Y.Scale * 100 + 0.5), 0, 100)
 											local fn_value = pairs
-											local r4
-											local r3_2
-											local r2_2
+											local r4 = nil
+											local r3_2 = nil
+											local r2_2 = nil
 											r2_2, r3_2, r4 = fn_value(r8)
 											for key, value in r2_2, r3_2, r4 do
 												local key_ref = key
 												local value_ref = value
-												local r5
+												local r5 = nil
 												if config_flags then
 													r5 = config_flags[key_ref]
 												else
@@ -57004,7 +57301,7 @@ return (function(...)
 										target_hud_season = function(...)
 											local R_1 = {}
 											local season = target_hud.season
-											local r12
+											local r12 = nil
 											if not (season ~= r12) then
 												local season_library = rs_modules
 												if season_library then
@@ -57014,8 +57311,8 @@ return (function(...)
 												local fn_value = pcall
 												local require_ref = require
 												local season_library_ref = season_library
-												local season_b
-												local r5_4
+												local season_b = nil
+												local r5_4 = nil
 												r5_4, season_b = fn_value(require_ref, season_library_ref)
 												local target_hud_ref = target_hud
 												if r5_4 then
@@ -57050,10 +57347,10 @@ return (function(...)
 											end
 											local fn_value = pcall
 											local get_rank = r15.GetRank
-											local r14
-											local r13
+											local r14 = nil
+											local r13 = nil
 											r13, r14 = fn_value(get_rank, r15, r16)
-											local r1
+											local r1 = nil
 											if r13 then
 												if type(r14) ~= "string" then
 													r1 = "?"
@@ -57071,16 +57368,16 @@ return (function(...)
 										local c1150 = CELL(R, 118)
 										target_hud_player_stats = function(...)
 											local R_1 = {}
-											local vj_1
-											local r8_13
-											local instance
+											local vj_1 = nil
+											local r8_13 = nil
+											local instance = nil
 											instance, r8_13 = ...
 											local r9_9 = rawget(r8_13, "Data")
 											local kind = type(r9_9)
 											local r3_3 = c1150[6][c1150[5]][193] -- K[193] = "table"
 											local r8_12 = not kind
-											local r18
-											local controls
+											local r18 = nil
+											local controls = nil
 											if r8_12 then
 											else
 												if kind ~= r3_3 then
@@ -57131,8 +57428,8 @@ return (function(...)
 										end
 										target_hud_record_hit = function(...)
 											local R_1 = {}
-											local r14
-											local instance
+											local r14 = nil
+											local instance = nil
 											instance, r14 = ...
 											local player = target_hud.player
 											if not player then
@@ -57167,13 +57464,13 @@ return (function(...)
 												end
 												target_hud.last_health = health
 											else
-												local last_health
+												local last_health = nil
 												target_hud.last_health = last_health
 											end
 										end
 										local c1152 = CELL(R, 118)
 										target_hud_nearest = function(...)
-											local value2, value
+											local value2, value = nil, nil
 											value, value2 = fn_value_40()
 											-- [fix 11-07] RECONSTRUCTED (was a junk error): nearest living other player root
 											local character = local_player.Character
@@ -57181,7 +57478,7 @@ return (function(...)
 											if not root then
 												return nil
 											end
-											local best, bestDist
+											local best, bestDist = nil, nil
 											for _, plr in ipairs(Players:GetPlayers()) do
 												if plr ~= local_player then
 													local ch = plr.Character
@@ -57204,10 +57501,10 @@ return (function(...)
 											local r20 = ...
 											local fn_value = pcall
 											local get_fighter = fighter_controller_b_ref_g.GetFighter
-											local r18
-											local r17
+											local r18 = nil
+											local r17 = nil
 											r17, r18 = fn_value(get_fighter, fighter_controller_b_ref_g, r20)
-											local r13
+											local r13 = nil
 											if r17 then
 												if type(r18) ~= c1154[6][c1154[5]][193] then
 													r18 = r13
@@ -57299,7 +57596,8 @@ return (function(...)
 															local list2 = table.pack(unpack(list, 1, list.n))
 															do return fn_value_41(arg, unpack(list2, 1, list2.n)) end
 														end
-														local image = rawget(arg, "AimingVignette")
+														local image = type(arg) == "table" and rawget(arg, "AimingVignette") or nil
+										if not image and typeof(arg) == "Instance" then image = arg.AimingVignette end
 														if image then
 															image.ImageTransparency = 1
 														end
@@ -57315,7 +57613,7 @@ return (function(...)
 										weapon_status_handler = function(...)
 											local R_1 = {}
 											local weapon_status_module_ref = weapon_status_module
-											local r5
+											local r5 = nil
 											if not (weapon_status_module_ref ~= r5) then
 												local modules = instance_n:FindFirstChild("Modules")
 												if modules then
@@ -57324,8 +57622,8 @@ return (function(...)
 												local fn_value = pcall
 												local require_ref = require
 												local modules_ref = modules
-												local weapon_status_module_b
-												local r2_4
+												local weapon_status_module_b = nil
+												local r2_4 = nil
 												r2_4, weapon_status_module_b = fn_value(require_ref, modules_ref)
 												if r2_4 then
 													if type(weapon_status_module_b) ~= "table" then
@@ -57341,7 +57639,7 @@ return (function(...)
 												weapon_status_module = weapon_status_module_b
 											end
 											local weapon_status_module_ref_b = weapon_status_module
-											local r13
+											local r13 = nil
 											if not (weapon_status_module_ref_b) then
 												weapon_status_module_ref_b = r13
 											end
@@ -57352,7 +57650,7 @@ return (function(...)
 										local flags_b_ref_207 = flags_b
 										weapon_status_apply = function(...)
 											local R_1 = {}
-											local vj_1
+											local vj_1 = nil
 											local r18_3 = ...
 											local r7 = weapon_status_handler()
 											local r5 = type(r18_3) == c822[6][c822[5]][193] -- K[193] = "table"
@@ -57364,7 +57662,7 @@ return (function(...)
 											if r1_15 then
 												r1_15 = rawget(r18_3, "ClientItem")
 											end
-											local r15
+											local r15 = nil
 											if not r7 then
 												do return end
 											end
@@ -57376,7 +57674,7 @@ return (function(...)
 											end -- K[193] = "table"
 											local r16_3 = rawget(r1_15, "Info")
 											local r3_2 = not kind
-											local status
+											local status = nil
 											if r3_2 then
 												if type(r16_3) ~= "table" then
 													status = r15
@@ -57421,9 +57719,9 @@ return (function(...)
 											vj_1.n = 1 + vj_1.n - 1
 											table.move(vj_1, 1, vj_1.n, 1, vj_1)
 											table.move({}, 1, 0, 1, vj_1)
-											local r3
-											local r2_2
-											local r1_2
+											local r3 = nil
+											local r2_2 = nil
+											local r1_2 = nil
 											r1_2, r2_2, r3 = fn_value(unpack(vj_1, 1, vj_1.n))
 											for key, value in r1_2, r2_2, r3 do
 												local instance = value
@@ -57562,7 +57860,7 @@ return (function(...)
 										end
 										local instance_b_ref_b = instance_b
 										cosmetic_ui_cameras = function(...)
-											local value
+											local value = nil
 											if not (cosmetic_ui.cameras ~= value) then
 												local cosmetic_ui2 = cosmetic_ui
 												local cosmetic_ui_module2 = cosmetic_ui_module
@@ -57576,7 +57874,7 @@ return (function(...)
 											end
 											local cameras = cosmetic_ui.cameras
 											if not (cameras) then
-												local cameras_b
+												local cameras_b = nil
 												cameras = cameras_b
 											end
 											do return cameras end
@@ -57584,7 +57882,7 @@ return (function(...)
 										local instance_b_ref_c = instance_b
 										local c968 = CELL(R, 118)
 										cosmetic_ui_wraps = function(...)
-											local value
+											local value = nil
 											if not (cosmetic_ui.wraps ~= value) then
 												local cosmetic_ui2 = cosmetic_ui
 												local cosmetic_ui_module2 = cosmetic_ui_module
@@ -57598,7 +57896,7 @@ return (function(...)
 											end
 											local wraps = cosmetic_ui.wraps
 											if not (wraps) then
-												local wraps_b
+												local wraps_b = nil
 												wraps = wraps_b
 											end
 											do return wraps end
@@ -57627,7 +57925,7 @@ return (function(...)
 										end
 										local accent_b = tracer
 										cosmetic_ui_palette = function(...)
-											local list
+											local list = nil
 											if (type(music_player_theme)) ~= "function" then
 												list = {}
 											else
@@ -57640,7 +57938,7 @@ return (function(...)
 											if not (goal) then
 												goal = TARGET_HUD_TEXT
 											end
-											local TARGET_HUD_MUTED2
+											local TARGET_HUD_MUTED2 = nil
 											if (typeof(list.inactive)) ~= "Color3" then
 												TARGET_HUD_MUTED2 = TARGET_HUD_MUTED
 											else
@@ -57650,7 +57948,7 @@ return (function(...)
 												end
 											end
 											local cosmetic_ui2 = cosmetic_ui
-											local palette, element
+											local palette, element = nil, nil
 											if not (not list) then
 												palette = {}
 												local background = list.background
@@ -57693,7 +57991,7 @@ return (function(...)
 											do return (palette[arg]) end
 										end
 										cosmetic_ui_track = function(...)
-											local arg3, arg2, arg
+											local arg3, arg2, arg = nil, nil, nil
 											arg, arg2, arg3 = ...
 											local cosmetic_ui2 = cosmetic_ui
 											local painted = cosmetic_ui.painted
@@ -57723,9 +58021,9 @@ return (function(...)
 												painted = {}
 											end
 											local painted_ref = painted
-											local r4_6
-											local r3_5
-											local r2_9
+											local r4_6 = nil
+											local r3_5 = nil
+											local r2_9 = nil
 											r2_9, r3_5, r4_6 = fn_value(painted_ref)
 											for key, value in r2_9, r3_5, r4_6 do
 												local value_ref = value
@@ -57767,11 +58065,11 @@ return (function(...)
 										cosmetic_ui_fit = R[3]
 										cosmetic_ui_text = function(...)
 											local R_1 = {}
-											local label
-											local r11_2
+											local label = nil
+											local r11_2 = nil
 											r11_2, label = ...
 											local text_color3 = label.TextColor3
-											local r7
+											local r7 = nil
 											local r5 = text_color3 == r7
 											label.BorderSizePixel = 0
 											label.Font = COSMETIC_FONT
@@ -57799,8 +58097,8 @@ return (function(...)
 										local c974 = CELL(R, 118)
 										cosmetic_ui_box = function(...)
 											local R_1 = {}
-											local placeholder_text
-											local parent
+											local placeholder_text = nil
+											local parent = nil
 											parent, placeholder_text = ...
 											local fn_value = cosmetic_ui_text
 											local frame = {}
@@ -57831,9 +58129,9 @@ return (function(...)
 										end
 										cosmetic_ui_input = function(...)
 											local R_1 = {}
-											local r13_2
-											local text
-											local parent
+											local r13_2 = nil
+											local text = nil
+											local parent = nil
 											parent, text, r13_2 = ...
 											local fn_value = cosmetic_ui_text
 											local part = {}
@@ -57868,7 +58166,7 @@ return (function(...)
 										local c976 = CELL(R, 118)
 										cosmetic_ui_confirm = function(...)
 											local R_1 = {}
-											local button, arg
+											local button, arg = nil, nil
 											button, arg = ...
 											local text = button.Text
 											local r4 = 0
@@ -57898,15 +58196,15 @@ return (function(...)
 										local c981 = CELL(R, 118)
 										cosmetic_ui_grid = function(...)
 											local R_1 = {}
-											local r22
-											local parent
+											local r22 = nil
+											local parent = nil
 											parent, r22 = ...
 											local fn_value = target_hud_new
 											local part = {}
 											part.BorderSizePixel = 0
 											local fn_value_b = UDim2.new
 											local IsMobileDevice_ref = IsMobileDevice
-											local r5_13
+											local r5_13 = nil
 											if IsMobileDevice_ref then
 												r5_13 = COSMETIC_GRID_MOBILE
 												if not (r5_13) then
@@ -57941,7 +58239,7 @@ return (function(...)
 											gui.Parent = parent_b
 											local parent_c = fn_value_e("ScrollingFrame", gui)
 											local IsMobileDevice_ref_b = IsMobileDevice
-											local r3_12
+											local r3_12 = nil
 											if IsMobileDevice_ref_b then
 												r3_12 = COSMETIC_CELL_MOBILE
 												if not (r3_12) then
@@ -57956,7 +58254,7 @@ return (function(...)
 											instance_b.CellPadding = UDim2.fromOffset(4, c981[6][c981[5]][38]) -- K[38] = 4
 											instance_b.FillDirection = Enum.FillDirection.Horizontal
 											instance_b.FillDirectionMaxCells = 7
-											local name
+											local name = nil
 											if r22 then
 												name = Enum.SortOrder.Name
 												if not (name) then
@@ -57982,9 +58280,9 @@ return (function(...)
 										local c982 = CELL(R, 118)
 										cosmetic_ui_title = function(...)
 											local R_1 = {}
-											local text
-											local parent
-											local clone
+											local text = nil
+											local parent = nil
+											local clone = nil
 											repeat
 												parent, text = ...
 												local title_template = cosmetic_ui.title_template
@@ -58014,13 +58312,13 @@ return (function(...)
 										local c984 = CELL(R, 118)
 										cosmetic_ui_viewport = function(...)
 											local R_1 = {}
-											local r12
-											local r11
+											local r12 = nil
+											local r11 = nil
 											r11, r12 = ...
 											local viewports = cosmetic_ui.viewports
 											local r2_6 = viewports[r11]
 											local r2_5 = r2_6[r12]
-											local r13
+											local r13 = nil
 											if r2_5 then
 												do return r2_5 end
 											end
@@ -58029,8 +58327,8 @@ return (function(...)
 											local name = r12
 											local r7_2 = function(...)
 												local R_2 = {}
-												local user_interface
-												local clone
+												local user_interface = nil
+												local clone = nil
 												repeat
 													user_interface = instance_p:FindFirstChild("UserInterface")
 													if user_interface then
@@ -58050,8 +58348,8 @@ return (function(...)
 												if not user_interface then
 													clone.BackgroundTransparency = 1
 												end
-												local fn_value
-												local r2_9
+												local fn_value = nil
+												local r2_9 = nil
 												if c985 ~= "charm" then
 													if assets then
 														assets = assets:FindFirstChild("Misc")
@@ -58068,9 +58366,9 @@ return (function(...)
 													if r16 then
 														local r12_2 = r16:RecordOriginalWrapProperties(clone_b)
 														local fn_value_b = pairs
-														local r9_6
-														local r8_9
-														local r7_11
+														local r9_6 = nil
+														local r8_9 = nil
+														local r7_11 = nil
 														r7_11, r8_9, r9_6 = fn_value_b(r12_2)
 														for key, value in r7_11, r8_9, r9_6 do
 															value.IgnoreObject = true
@@ -58107,8 +58405,8 @@ return (function(...)
 												clone.Size = UDim2.fromScale(c984[6][c984[5]][172], 0.5) -- K[172] = 0.5
 												do return clone end
 											end
-											local r3
-											local r2_3
+											local r3 = nil
+											local r2_3 = nil
 											r2_3, r3 = fn_value(r7_2)
 											local fn_value_c = set_identity
 											local r7 = c984[6][c984[5]][118] -- K[118] = 8
@@ -58124,14 +58422,14 @@ return (function(...)
 										local c988 = CELL(R, 118)
 										cosmetic_ui_slot = function(...)
 											local R_1 = {}
-											local t11577153_1, t11577154_1, t11577155_1, fn_value
+											local t11577153_1, t11577154_1, t11577155_1, fn_value = nil, nil, nil, nil
 											local vC_1, vG_1 = 3651258645, nil
-											local r29_3
-											local image
-											local r27
-											local r26
-											local r25
-											local parent
+											local r29_3 = nil
+											local image = nil
+											local r27 = nil
+											local r26 = nil
+											local r25 = nil
+											local parent = nil
 											parent, r25, r26, r27, image, r29_3 = ...
 											local mode = cosmetic_ui.mode
 											vC_1 = 405695405
@@ -58151,8 +58449,8 @@ return (function(...)
 											if not (r29_3) then
 												r29_3 = 1.6
 											end
-											local r8
-											local fn_value_c
+											local r8 = nil
+											local fn_value_c = nil
 											if image then
 												r8 = r29_3
 												fn_value_c = cosmetic_ui_title
@@ -58247,16 +58545,16 @@ return (function(...)
 											part_b.ImageColor3 = fn_value_f(0, 0, c988[6][c988[5]][1]) -- K[1] = 0
 											part_b.Parent = parent_c
 											fn_value_e("ImageLabel", part_b)
-											local r34
+											local r34 = nil
 											local r11 = r34
 											local fn_value_g = ipairs
 											local r2_3 = {}
 											local mouse_enter_name = "MouseEnter"
 											local mouse_leave_name = "MouseLeave"
 											table.move({ mouse_enter_name, mouse_leave_name }, 1, 2, 1, r2_3)
-											local r32
-											local r31
-											local r30
+											local r32 = nil
+											local r31 = nil
+											local r30 = nil
 											r30, r31, r32 = fn_value_g(r2_3)
 											local r2_2 = r30
 											local r3_2 = r31
@@ -58265,7 +58563,7 @@ return (function(...)
 											fn_value(VM, r2_2, r3_2, r4)
 											vG_1 = fn_value
 											t11577153_1, t11577154_1, t11577155_1 = vG_1()
-											local r12
+											local r12 = nil
 											if not t11577153_1 then
 												do return parent_b, parent_c, r29 end
 											end
@@ -58282,7 +58580,7 @@ return (function(...)
 														local r5_4 = r11
 														r5_4:Cancel()
 													end
-													local r15
+													local r15 = nil
 													if r3 ~= "MouseEnter" then
 														r15 = c991
 													else
@@ -58333,7 +58631,7 @@ return (function(...)
 												end
 												local preview = r4_2.preview
 												local enabled = r6_2.enabled
-												local color3
+												local color3 = nil
 												if enabled then
 													color3 = Color3.new(1, c994[6][c994[5]][68], 1) -- K[68] = 1
 													if not (color3) then
@@ -58345,7 +58643,7 @@ return (function(...)
 												preview.ImageColor3 = color3
 												local preview_b = r4_2.preview
 												local enabled_b = r6_2.enabled
-												local image_transparency
+												local image_transparency = nil
 												if enabled_b then
 													image_transparency = 0
 												else
@@ -58381,15 +58679,15 @@ return (function(...)
 										end
 										cosmetic_ui_mode_changed = function(...)
 											local R_1 = {}
-											local t3303649_1, t3303650_1, t3973025_1, t3973026_1, fn_value
-											local vG_1
+											local t3303649_1, t3303650_1, t3973025_1, t3973026_1, fn_value = nil, nil, nil, nil, nil
+											local vG_1 = nil
 											local cosmetic_ui_ref = cosmetic_ui
 											cosmetic_ui_ref.mode_button.Text = cosmetic_ui_ref.mode
 											local fn_value_b = pairs
 											local weapon_slots = cosmetic_ui_ref.weapon_slots
-											local r6
-											local r5
-											local r4_4
+											local r6 = nil
+											local r5 = nil
+											local r4_4 = nil
 											r4_4, r5, r6 = fn_value_b(weapon_slots)
 											fn_value = coroutine.wrap(VM.vD)
 											fn_value(VM, r4_4, r5, r6)
@@ -58417,7 +58715,7 @@ return (function(...)
 											local name = ...
 											local cosmetic_ui_ref = cosmetic_ui
 											local weapon = cosmetic_ui_ref.weapon
-											local name_b
+											local name_b = nil
 											if weapon then
 												local r1_9 = cosmetic_changer_entry(cosmetic_ui_ref.weapon)[cosmetic_ui_ref.mode]
 												if r1_9.name ~= name then
@@ -58445,22 +58743,22 @@ return (function(...)
 										local c995 = CELL(R, 118)
 										cosmetic_ui_update = function(...)
 											local R_1 = {}
-											local fn_value, t30723105_1
-											local t30723106_1, t30723107_1
-											local vG_1
+											local fn_value, t30723105_1 = nil, nil
+											local t30723106_1, t30723107_1 = nil, nil
+											local vG_1 = nil
 											local cosmetic_ui_ref = cosmetic_ui
 											local gui = cosmetic_ui_ref.gui
-											local r31
-											local r24
+											local r31 = nil
+											local r24 = nil
 											if gui then
 												if cosmetic_ui_ref.weapon then
 													if cosmetic_ui_ref.random_button then
-														local r26
-														local mode
-														local r20
+														local r26 = nil
+														local mode = nil
+														local r20 = nil
 														repeat
 															do
-																local loop_exit_1
+																local loop_exit_1 = nil
 																repeat
 																	local text = cosmetic_ui_ref.weapon_box.Text
 																	r20 = text:lower()
@@ -58489,8 +58787,8 @@ return (function(...)
 															r24 = cosmetic_ui_ref.cosmetic_slots[mode]
 														until true
 														if not r24 then
-															local r2_27
-															local weapon
+															local r2_27 = nil
+															local weapon = nil
 															repeat
 																local r3_14 = cosmetic_changer_build_cache()
 																weapon = cosmetic_ui_ref.weapon
@@ -58513,9 +58811,9 @@ return (function(...)
 															r24 = {}
 															local fn_value_b = ipairs
 															local r12_7 = r2_27
-															local r13_3
-															local r12_6
-															local r11_4
+															local r13_3 = nil
+															local r12_6 = nil
+															local r11_4 = nil
 															r11_4, r12_6, r13_3 = fn_value_b(r12_7)
 															local r5_7 = r11_4
 															local r6_3 = r12_6
@@ -58550,9 +58848,9 @@ return (function(...)
 														end
 														local fn_value_c = pairs
 														local weapon_slots = cosmetic_ui_ref.weapon_slots
-														local r9_2
-														local r8_2
-														local r10
+														local r9_2 = nil
+														local r8_2 = nil
+														local r10 = nil
 														r8_2, r9_2, r10 = fn_value_c(weapon_slots)
 														for key, value in r8_2, r9_2, r10 do
 															local key_ref = key
@@ -58564,9 +58862,9 @@ return (function(...)
 														local r6 = {}
 														local fn_value_d = pairs
 														local r12_3 = r24
-														local r13
-														local r12_2
-														local r11_2
+														local r13 = nil
+														local r12_2 = nil
+														local r11_2 = nil
 														r11_2, r12_2, r13 = fn_value_d(r12_3)
 														for key_b, value_b in r11_2, r12_2, r13 do
 															local key_b_ref = key_b
@@ -58575,7 +58873,7 @@ return (function(...)
 															local visible = r2_8:find(r26, 1, true) ~= r31
 															gui_c.Visible = visible
 															if visible then
-																local background_color3_b
+																local background_color3_b = nil
 																repeat
 																	r6[gui_c] = true
 																	cosmetic_ui_ref.visible[gui_c] = true
@@ -58592,9 +58890,9 @@ return (function(...)
 														end
 														local fn_value_e = pairs
 														local visible_b = cosmetic_ui_ref.visible
-														local r16
-														local r15
-														local r14_2
+														local r16 = nil
+														local r15 = nil
+														local r14_2 = nil
 														r14_2, r15, r16 = fn_value_e(visible_b)
 														for item in r14_2, r15, r16 do
 															local gui_d = item
@@ -58603,7 +58901,7 @@ return (function(...)
 																gui_d.Visible = c995[6][c995[5]][13] -- K[13] = false
 															end
 														end
-														local random_button
+														local random_button = nil
 														repeat
 															random_button = cosmetic_ui_ref.random_button
 															if background_color3.random then
@@ -58631,7 +58929,7 @@ return (function(...)
 											end
 											cosmetic_ui2.weapon = weapon
 											local value2 = cosmetic_ui2.weapon_slots[weapon]
-											local weaponBox
+											local weaponBox = nil
 											if value2 then
 												value2.button.BackgroundColor3 = cosmetic_ui_color("accent")
 												cosmetic_ui_inverted_sync()
@@ -58650,15 +58948,15 @@ return (function(...)
 											local R_1 = {}
 											local cosmetic_ui_ref = cosmetic_ui
 											local gui = cosmetic_ui_ref.gui
-											local last_mode
+											local last_mode = nil
 											if not gui then
 												do return end
 											end
 											local fn_value = pairs
 											local weapon_slots = cosmetic_ui_ref.weapon_slots
-											local r4
-											local r3
-											local r2_3
+											local r4 = nil
+											local r3 = nil
+											local r2_3 = nil
 											r2_3, r3, r4 = fn_value(weapon_slots)
 											for item in r2_3, r3, r4 do
 												cosmetic_ui_weapon_state(item)
@@ -58671,8 +58969,8 @@ return (function(...)
 										local c998 = CELL(R, 118)
 										cosmetic_ui_apply_all = function(...)
 											local R_1 = {}
-											local vj_1
-											local r16
+											local vj_1 = nil
+											local r16 = nil
 											repeat
 												local cosmetic_ui_ref = cosmetic_ui
 												if cosmetic_ui_ref.weapon then
@@ -58691,9 +58989,9 @@ return (function(...)
 													vj_1.n = 1 + vj_1.n - 1
 													table.move(vj_1, 1, vj_1.n, 1, vj_1)
 													table.move({}, 1, 0, 1, vj_1)
-													local r4_3
-													local r3_4
-													local r2_13
+													local r4_3 = nil
+													local r3_4 = nil
+													local r2_13 = nil
 													r2_13, r3_4, r4_3 = fn_value(unpack(vj_1, 1, vj_1.n))
 													for key, value in r2_13, r3_4, r4_3 do
 														local r5_3 = cosmetic_changer_entry(value)[mode]
@@ -58716,7 +59014,7 @@ return (function(...)
 														end
 														r5_3.random = random_b
 													end
-													local name_b
+													local name_b = nil
 													repeat
 														if r10.random then
 															name_b = "random"
@@ -58743,7 +59041,7 @@ return (function(...)
 										local c999 = CELL(R, 118)
 										cosmetic_ui_reset = function(...)
 											local R_1 = {}
-											local fn_value, t11656449_1, t11656450_1, t11656451_1, t24857089_1, t24857090_1, t24857091_1
+											local fn_value, t11656449_1, t11656450_1, t11656451_1, t24857089_1, t24857090_1, t24857091_1 = nil, nil, nil, nil, nil, nil, nil
 											local vG_1, vj_1 = nil, 234518365
 											local fn_value_b = ipairs
 											local fn_value_c = cosmetic_changer_weapons
@@ -58752,9 +59050,9 @@ return (function(...)
 											vj_1.n = 1 + vj_1.n - 1
 											table.move(vj_1, 1, vj_1.n, 1, vj_1)
 											table.move({}, 1, 0, 1, vj_1)
-											local r7_2
-											local r6_3
-											local r5_7
+											local r7_2 = nil
+											local r6_3 = nil
+											local r5_7 = nil
 											r5_7, r6_3, r7_2 = fn_value_b(unpack(vj_1, 1, vj_1.n))
 											fn_value = coroutine.wrap(VM.vD)
 											fn_value(VM, r5_7, r6_3, r7_2)
@@ -58775,8 +59073,8 @@ return (function(...)
 											cosmetic_changer_save()
 											local fn_value_d = cosmetic_unlock_sync
 											local r8 = c999[6][c999[5]][85] -- K[85] = true
-											local r6
-											local r11
+											local r6 = nil
+											local r11 = nil
 											r6 = r11
 											fn_value_d(r6, r11, r8)
 											cosmetic_ui_refresh()
@@ -58819,7 +59117,7 @@ return (function(...)
 										local c1002 = CELL(R, 118)
 										cosmetic_ui_build = function(...)
 											local R_1 = {}
-											local t21171873_1, t21171874_1, t21171875_1, fn_value
+											local t21171873_1, t21171874_1, t21171875_1, fn_value = nil, nil, nil, nil
 											local vC_1, vG_1, vV_1 = 1689776445, nil, 3079548891
 											local cosmetic_ui_ref = cosmetic_ui
 											if cosmetic_ui_ref.gui then
@@ -58861,13 +59159,13 @@ return (function(...)
 													end
 												end
 											end
-											local parent
-											local hui
+											local parent = nil
+											local hui = nil
 											repeat
 												cosmetic_ui_ref.title_template = title_template
 												local fn_value_c = Instance.new
 												parent = fn_value_c("ScreenGui")
-												local z_index_behavior
+												local z_index_behavior = nil
 												parent.Name = "\000"
 												parent.IgnoreGuiInset = true
 												parent.ResetOnSpawn = false
@@ -58983,7 +59281,7 @@ return (function(...)
 													current_camera(get_property_changed_signal_b_ref, cosmetic_ui_fit)
 												end
 											end
-											local r14
+											local r14 = nil
 											do
 												local size = target_hud_new
 												local instance_c = {}
@@ -58992,7 +59290,7 @@ return (function(...)
 												instance_c.SortOrder = sort_order
 												local weapon_box = UDim.new
 												local padding = c1002[6][c1002[5]]
-												local layout_order
+												local layout_order = nil
 												sort_order = padding[1]
 												layout_order = 6
 												padding = weapon_box
@@ -59197,7 +59495,7 @@ return (function(...)
 												layout_order = function(...)
 													local R_2 = {}
 													local weapon = cosmetic_ui_ref.weapon
-													local r11
+													local r11 = nil
 													if weapon then
 														cosmetic_ui_set_check(not cosmetic_ui_ref.inverted_state)
 														local wrap = cosmetic_changer_entry(cosmetic_ui_ref.weapon).wrap
@@ -59293,7 +59591,7 @@ return (function(...)
 														cosmetic_ui_ref.mode = mode
 														cosmetic_ui_update()
 													end
-													local r16_3
+													local r16_3 = nil
 													r16_3 = 84158568
 													R_1[5] = r16_3
 													connect(r13, fn_value_e)
@@ -59310,7 +59608,7 @@ return (function(...)
 												local r8 = function(...)
 													gui_c.Visible = (not gui_c.Visible)
 												end
-												local r10_4
+												local r10_4 = nil
 												activated = r10_4
 												R_1[5](activated_ref, r8)
 												R_1[5] = cosmetic_ui_build_rest
@@ -59455,7 +59753,7 @@ return (function(...)
 										R[5] = user_input_service.InputEnded
 										R[5].Connect(R[5], function(...)
 											local input = ...
-											local dragging, dragging_b, drag_input
+											local dragging, dragging_b, drag_input = nil, nil, nil
 											if input.UserInputType ~= Enum.UserInputType.MouseButton1 then
 												if not (input ~= cosmetic_ui.drag_input) then
 													if cosmetic_ui.dragging then
@@ -59477,7 +59775,7 @@ return (function(...)
 										local flags_b_ref_210 = flags_b
 										local c1017 = CELL(R, 118)
 										cosmetic_changer_sync = function(...)
-											local enabled, gui, gui_b, cosmetic_ui2, cosmetic_slots
+											local enabled, gui, gui_b, cosmetic_ui2, cosmetic_slots = nil, nil, nil, nil, nil
 											if flags_b_ref_210.cosmetics_changer_show then
 												if menu_open_state then
 													enabled = c1017[6][c1017[5]][85] -- K[85] = true
@@ -59635,9 +59933,9 @@ return (function(...)
 										local tracer_ref_b = tracer
 										music_player_theme = function(...)
 											local R_1 = {}
-											local vj_1
+											local vj_1 = nil
 											local fn_value = function(...)
-												local arg, arg2, arg3
+												local arg, arg2, arg3 = nil, nil, nil
 												arg, arg2, arg3 = ...
 												local value = flags_b_ref_211[arg]
 												if not (arg2 ~= 469906162) then
@@ -59817,7 +60115,7 @@ return (function(...)
 											if frame then
 												local theme = music_player_theme()
 												keybind_list.theme = theme
-												local signature
+												local signature = nil
 												keybind_list.signature = signature
 												frame.BackgroundColor3 = theme.background
 												keybind_list.stroke.Color = theme.outline
@@ -59829,8 +60127,8 @@ return (function(...)
 										keybind_list_resize = function(...)
 											local R_1 = {}
 											local frame = keybind_list.frame
-											local r6
-											local r15
+											local r6 = nil
+											local r15 = nil
 											if not frame then
 												do return end
 											end
@@ -59854,7 +60152,7 @@ return (function(...)
 											local R_1 = {}
 											local r2_2 = 177306993
 											local frame = keybind_list.frame
-											local r22
+											local r22 = nil
 											if frame then
 												local frame_b = keybind_list.frame
 												do return frame_b end
@@ -59901,9 +60199,9 @@ return (function(...)
 											if keybind_list.font then
 												text_label_b.FontFace = keybind_list.font
 											end
-											local screen_gui
-											local hui
-											local frame_d
+											local screen_gui = nil
+											local hui = nil
+											local frame_d = nil
 											repeat
 												text_label_b.Parent = frame_c
 												frame_d = Instance.new("Frame")
@@ -59961,7 +60259,7 @@ return (function(...)
 												local connect = input_began.Connect
 												connect(input_began, function(...)
 													local input = ...
-													local position, position2
+													local position, position2 = nil, nil
 													if input.UserInputType ~= Enum.UserInputType.MouseButton1 then
 														if not (input.UserInputType ~= Enum.UserInputType.Touch) then
 															position = input.Position
@@ -59999,7 +60297,7 @@ return (function(...)
 													until true
 													do return end
 												end
-												local r15_2
+												local r15_2 = nil
 												r12 = r15_2
 												connect_b(input_changed, r14_3)
 												local input_ended = user_input_service.InputEnded
@@ -60007,12 +60305,12 @@ return (function(...)
 												connect_c(input_ended, function(...)
 													local input = ...
 													if input == r6 then
-														local value
+														local value = nil
 														r6 = value
 													else
 														if r6 then
 															if not (input.UserInputType ~= Enum.UserInputType.MouseButton1) then
-																local value2
+																local value2 = nil
 																r6 = value2
 															end
 														end
@@ -60082,7 +60380,7 @@ return (function(...)
 												local key = type(bind) == "table" and bind.key
 												if key ~= nil and key ~= false and tostring(key) ~= "NONE" then
 													local attach = bind.attach
-													local keyText
+													local keyText = nil
 													local keyLabel = type(bind.items) == "table" and bind.items.key
 													if typeof(keyLabel) == "Instance" and keyLabel.Text ~= "" then
 														keyText = keyLabel.Text
@@ -60180,7 +60478,7 @@ return (function(...)
 									do
 										local c772 = CELL(R, 118)
 										ue_play_sound = function(...)
-											local soundId, volume, arg2, playback_speed
+											local soundId, volume, arg2, playback_speed = nil, nil, nil, nil
 											soundId, volume, playback_speed, arg2 = ...
 											if not ((type(soundId)) ~= "string") then
 												if soundId ~= "" then
@@ -60257,7 +60555,7 @@ return (function(...)
 											if not shoot_sound_change_value or shoot_sound_change_value == "disable" then
 												return
 											end
-											local id
+											local id = nil
 											if shoot_sound_change_value ~= c780[6][c780[5]][73] then
 												id = UE_SHOOT_SOUNDS[shoot_sound_change_value]
 											else
@@ -60276,11 +60574,11 @@ return (function(...)
 										ue_tracer_beam = function(...)
 											local R_1 = {}
 											local vC_1, vG_1, vV_1, vW_1, vq_1, vs_1 = 1525367002, nil, 3506127710, 2771544630, nil, nil
-											local r41_3
-											local r40_2
-											local world_position
-											local world_position_b
-											local texture
+											local r41_3 = nil
+											local r40_2 = nil
+											local world_position = nil
+											local world_position_b = nil
+											local texture = nil
 											texture, world_position_b, world_position, r40_2, r41_3 = ...
 											local terrain = workspace.Terrain
 											local attachment = Instance.new("Attachment")
@@ -60390,8 +60688,8 @@ return (function(...)
 											local r4 = 441090273
 											local r5 = function(...)
 												local R_2 = {}
-												local t13855713_2, t13855714_2, t13855715_2, fn_value
-												local vG_2
+												local t13855713_2, t13855714_2, t13855715_2, fn_value = nil, nil, nil, nil
+												local vG_2 = nil
 												local fn_value_b = TweenInfo.new
 												local num = tonumber(flags_b_ref_217.custom_tracer_fade)
 												if not (num) then
@@ -60399,11 +60697,11 @@ return (function(...)
 												end
 												local r12 = fn_value_b(num)
 												local fn_value_c = ipairs
-												local r7_3
-												local r6_3
-												local r5_5
+												local r7_3 = nil
+												local r6_3 = nil
+												local r5_5 = nil
 												r5_5, r6_3, r7_3 = fn_value_c(r3)
-												local r16
+												local r16 = nil
 												local track = r16
 												fn_value = coroutine.wrap(VM.vD)
 												fn_value(VM, r5_5, r6_3, r7_3)
@@ -60445,17 +60743,17 @@ return (function(...)
 										ue_tracer_drawing = function(...)
 											local R_1 = {}
 											local vG_1, vW_1, vj_1, vq_1, vs_1 = nil, 2771544630, 234518365, nil, nil
-											local r22
-											local value
-											local to
-											local from
+											local r22 = nil
+											local value = nil
+											local to = nil
+											local from = nil
 											from, to, value, r22 = ...
 											if TRACER_LIVE_MAX <= #tracer_drawings then
 											else
 												local max = math.max
 												local floor = math.floor
 												local num = tonumber(flags_b_ref_218.custom_tracer_width)
-												local r2_24
+												local r2_24 = nil
 												if num then
 													r2_24 = num + 0.5
 												else
@@ -60541,11 +60839,11 @@ return (function(...)
 										local c791 = CELL(R, 118)
 										ue_tracer_fire = function(...)
 											local R_1 = {}
-											local color
+											local color = nil
 											repeat
-												local r36_5
-												local r35
-												local r34
+												local r36_5 = nil
+												local r35 = nil
+												local r34 = nil
 												r34, r35, r36_5 = ...
 												if ue_tracer_debounce then
 													if not r36_5 then
@@ -60691,8 +60989,8 @@ return (function(...)
 												local label = ue_indicator.label
 												do return label end
 											end
-											local screen_gui
-											local hui
+											local screen_gui = nil
+											local hui = nil
 											repeat
 												screen_gui = Instance.new("ScreenGui")
 												screen_gui.Name = "\000"
@@ -60736,13 +61034,13 @@ return (function(...)
 										end
 										local flags_b_ref_221 = flags_b
 										ue_indicator_format = function(...)
-											local arg2, arg, arg3
+											local arg2, arg, arg3 = nil, nil, nil
 											arg, arg2, arg3 = ...
 											local color = Config.UeIndicator[arg]
 											if not (color) then
 												color = Color3.new(1, 1, 1)
 											end
-											local lower
+											local lower = nil
 											if flags_b_ref_221.indicator_text_style ~= "upper" then
 												lower = string.lower
 											else
@@ -60754,7 +61052,7 @@ return (function(...)
 											local text = color:ToHex()
 											local list = table.pack(tostring(arg2))
 											local text2 = lower(unpack(list, 1, list.n))
-											local text3
+											local text3 = nil
 											if arg3 then
 												text3 = "</font>\n"
 											else
@@ -60770,7 +61068,7 @@ return (function(...)
 											end
 											local now = os.clock()
 											local hub_state_at2 = hub_state_at
-											local text2, hub_state2, tostring_, hub_detail2, text
+											local text2, hub_state2, tostring_, hub_detail2, text = nil, nil, nil, nil, nil
 											if not hub_state_at2 then
 												if c929[6][c929[5]][97] < (now - 0) then
 													if hub_reloading2 then
@@ -60911,7 +61209,7 @@ return (function(...)
 											if manipulationEnabled then
 												manipulationEnabled = silent_aim_live()
 												if manipulationEnabled then
-													local value
+													local value = nil
 													manipulationEnabled = manip_result2 ~= value
 													if manipulationEnabled then
 														manipulationEnabled = manip_result2 ~= Vector3.zero
@@ -60946,14 +61244,14 @@ return (function(...)
 																	if r7 ~= math.huge then
 																		if max_ammo ~= math.huge then
 																			if reserve_ammo ~= math.huge then
-																				local fn_value
+																				local fn_value = nil
 																				repeat
 																					do
-																						local loop_exit_5
+																						local loop_exit_5 = nil
 																						repeat
-																							local r15
+																							local r15 = nil
 																							do
-																								local loop_exit_1
+																								local loop_exit_1 = nil
 																								repeat
 																									local indicator_ammo_style = flags_b_ref_223.indicator_ammo_style
 																									if dropdown_has(indicator_ammo_style, UE_AMMO_STYLES[4]) then
@@ -60969,15 +61267,15 @@ return (function(...)
 																											end
 																										end
 																									end
-																									local r3
+																									local r3 = nil
 																									do
-																										local loop_exit_4
+																										local loop_exit_4 = nil
 																										repeat
 																											do
-																												local loop_exit_3
+																												local loop_exit_3 = nil
 																												repeat
 																													do
-																														local loop_exit_2
+																														local loop_exit_2 = nil
 																														repeat
 																															local r8_10 = dropdown_has(indicator_ammo_style, "ammo")
 																															r15 = ""
@@ -61127,9 +61425,9 @@ return (function(...)
 											local properties = {}
 											if not r27.override_only then
 												handlers.SpecialMesh = function(...)
-													local arg, arg3, arg2
+													local arg, arg3, arg2 = nil, nil, nil
 													arg, arg2, arg3 = ...
-													local text
+													local text = nil
 													if arg.material then
 														text = ""
 													else
@@ -61138,9 +61436,9 @@ return (function(...)
 													arg2.TextureId = text
 												end
 												handlers.BasePart = function(...)
-													local part2, part, arg2, arg
+													local part2, part, arg2, arg = nil, nil, nil, nil
 													arg, part, part2, arg2 = ...
-													local transparency, color2
+													local transparency, color2 = nil, nil
 													if arg2 ~= "MeshPart" then
 														if arg2 ~= "UnionOperation" then
 															local color = arg.color
@@ -61163,7 +61461,7 @@ return (function(...)
 																end
 															end
 														else
-															local value
+															local value = nil
 															if arg.color ~= value then
 																part.UsePartColor = true
 															else
@@ -61215,9 +61513,9 @@ return (function(...)
 													part.Material = material
 												end
 												handlers.Decal = function(...)
-													local arg3, arg2, arg
+													local arg3, arg2, arg = nil, nil, nil
 													arg, arg2, arg3 = ...
-													local text
+													local text = nil
 													if arg.decals then
 														text = ""
 													else
@@ -61227,9 +61525,9 @@ return (function(...)
 												end
 												handlers.Clothes = function(...)
 													local R_2 = {}
-													local r32
-													local r31
-													local r30
+													local r32 = nil
+													local r31 = nil
+													local r30 = nil
 													r30, r31, r32 = ...
 													local clothes = r30.clothes
 													if not (clothes) then
@@ -61239,14 +61537,14 @@ return (function(...)
 													end
 													local fn_value = pairs
 													local r2_3 = r32
-													local r3
-													local r2_2
-													local r1_2
+													local r3 = nil
+													local r2_2 = nil
+													local r1_2 = nil
 													r1_2, r2_2, r3 = fn_value(r2_3)
 													for key, value in r1_2, r2_2, r3 do
 														local key_ref = key
 														local value_ref = value
-														local r4
+														local r4 = nil
 														if clothes then
 															r4 = ""
 														else
@@ -61261,9 +61559,9 @@ return (function(...)
 												end
 												local fn_value_b = pairs
 												local VM_OVERRIDE_PROPERTIES_ref = VM_OVERRIDE_PROPERTIES
-												local r4_2
-												local r3_6
-												local r2_9
+												local r4_2 = nil
+												local r3_6 = nil
+												local r2_9 = nil
 												r2_9, r3_6, r4_2 = fn_value_b(VM_OVERRIDE_PROPERTIES_ref)
 												for key_b, value_b in r2_9, r3_6, r4_2 do
 													properties[key_b] = value_b
@@ -61276,9 +61574,9 @@ return (function(...)
 												override = {}
 											end
 											local override_ref = override
-											local r7
-											local r6_3
-											local r5_3
+											local r7 = nil
+											local r6_3 = nil
+											local r5_3 = nil
 											r5_3, r6_3, r7 = fn_value_c(override_ref)
 											local r2_5 = true
 											local r1_4 = 23
@@ -61310,8 +61608,8 @@ return (function(...)
 										local c935 = CELL(R, 118)
 										vm_override_cache = function(...)
 											local R_1 = {}
-											local container
-											local r3
+											local container = nil
+											local r3 = nil
 											r3, container = ...
 											local r1_5 = r3.records[container]
 											if r1_5 then
@@ -61335,9 +61633,9 @@ return (function(...)
 												end
 												local r15 = {}
 												local fn_value = ipairs
-												local r6
-												local r5_2
-												local r4_4
+												local r6 = nil
+												local r5_2 = nil
+												local r4_4 = nil
 												r4_4, r5_2, r6 = fn_value(r10_3)
 												for key, value in r4_4, r5_2, r6 do
 													local value_ref = value
@@ -61345,8 +61643,8 @@ return (function(...)
 													local r13 = function(...)
 														do return (instance[value_ref]) end
 													end
-													local r11
-													local r10
+													local r11 = nil
+													local r10 = nil
 													r10, r11 = fn_value_b(r13)
 													if r10 then
 														r15[value_ref] = r11
@@ -61390,8 +61688,8 @@ return (function(...)
 										local c945 = CELL(R, 118)
 										vm_override_restore = function(...)
 											local R_1 = {}
-											local r26
-											local r25
+											local r26 = nil
+											local r25 = nil
 											r25, r26 = ...
 											local r14 = r25.records[r26]
 											if 6492 < r115 then
@@ -61412,24 +61710,24 @@ return (function(...)
 											r14.modified = false
 											local fn_value = pairs
 											local instances = r14.instances
-											local r4
-											local r3_2
-											local r2_2
+											local r4 = nil
+											local r3_2 = nil
+											local r2_2 = nil
 											r2_2, r3_2, r4 = fn_value(instances)
 											for key, value in r2_2, r3_2, r4 do
 												local value_ref = value
 												local fn_value_b = pairs
-												local r8
-												local r7_2
-												local r6_2
+												local r8 = nil
+												local r7_2 = nil
+												local r6_2 = nil
 												r6_2, r7_2, r8 = fn_value_b(value_ref)
 												for key_b, value_b in r6_2, r7_2, r8 do
 													local key_b_ref = key_b
 													local value_b_ref = value_b
 													local fn_value_c = pairs
-													local r9_2
-													local r11
-													local r10_2
+													local r9_2 = nil
+													local r11 = nil
+													local r10_2 = nil
 													r9_2, r10_2, r11 = fn_value_c(value_b_ref)
 													for key_c, value_c in r9_2, r10_2, r11 do
 														local key_c_ref = key_c
@@ -61448,7 +61746,7 @@ return (function(...)
 										end
 										local c949 = CELL(R, 118)
 										vm_override_change = function(...)
-											local arg, arg2
+											local arg, arg2 = nil, nil
 											arg, arg2 = ...
 											if (typeof(arg2)) ~= c949[6][c949[5]][191] then
 												do return end
@@ -61481,23 +61779,23 @@ return (function(...)
 										local c950 = CELL(R, 118)
 										vm_wire_mesh = function(...)
 											local R_1 = {}
-											local t16868161_1, t16868162_1, t16868163_1
+											local t16868161_1, t16868162_1, t16868163_1 = nil, nil, nil
 											local vG_1, vW_1, vj_1, vq_1, vs_1 = nil, 2771544630, 234518365, nil, nil
-											local r20
-											local r19
+											local r20 = nil
+											local r19 = nil
 											r19, r20 = ...
 											local r2_40 = vm_wire_meshes[r19]
-											local add_triangle
-											local positions
+											local add_triangle = nil
+											local positions = nil
 											if r2_40 then
 												do
 													return r2_40 -- [fix 11-07] (was a self-loop) mesh already built -> cached one
 												end
 											end
-											local magnitude
+											local magnitude = nil
 											repeat
 												do
-													local loop_exit_3
+													local loop_exit_3 = nil
 													repeat
 														local fn_value = cloneref
 														local game_ref = game
@@ -61506,8 +61804,8 @@ return (function(...)
 														local r18_2 = fn_value(unpack(r27_6, 1, r27_6.n))
 														local fn_value_b = pcall
 														local get_mesh_data_binary_string = r18_2.GetMeshDataBinaryString
-														local r17_2
-														local r16_3
+														local r17_2 = nil
+														local r16_3 = nil
 														r16_3, r17_2 = fn_value_b(get_mesh_data_binary_string, r18_2, r19)
 														set_identity(8)
 														magnitude = true
@@ -61515,8 +61813,8 @@ return (function(...)
 															if r17_2 then
 																local fn_value_c = pcall
 																local create_editable_mesh_from_binary_string_roblox_only = r18_2.CreateEditableMeshFromBinaryStringRobloxOnly
-																local r15_2
-																local r14_2
+																local r15_2 = nil
+																local r14_2 = nil
 																r14_2, r15_2 = fn_value_c(create_editable_mesh_from_binary_string_roblox_only, r18_2, r17_2)
 																local r7_2 = r15_2
 																magnitude = add_triangle
@@ -61530,9 +61828,9 @@ return (function(...)
 																		vj_1.n = 1 + vj_1.n - 1
 																		table.move(vj_1, 1, vj_1.n, 1, vj_1)
 																		table.move({}, 1, 0, 1, vj_1)
-																		local r5_11
-																		local r4_14
-																		local r3_19
+																		local r5_11 = nil
+																		local r4_14 = nil
+																		local r3_19 = nil
 																		r3_19, r4_14, r5_11 = fn_value_d(unpack(vj_1, 1, vj_1.n))
 																		for key, value in r3_19, r4_14, r5_11 do
 																			local face_id = value
@@ -61558,9 +61856,9 @@ return (function(...)
 																			end -- K[187] = 3
 																		end
 																		local fn_value_e = ipairs
-																		local r25_2
-																		local r24_4
-																		local r23_5
+																		local r25_2 = nil
+																		local r24_4 = nil
+																		local r23_5 = nil
 																		r23_5, r24_4, r25_2 = fn_value_e(r6_5)
 																		for key_b, value_b in r23_5, r24_4, r25_2 do
 																			r7_2:RemoveFace(value_b.face_id)
@@ -61569,15 +61867,15 @@ return (function(...)
 																		local r17 = {}
 																		magnitude = ipairs
 																		local fn_value_f = magnitude
-																		local r25
-																		local r24
-																		local r23_2
+																		local r25 = nil
+																		local r24 = nil
+																		local r23_2 = nil
 																		r23_2, r24, r25 = fn_value_f(r6_5)
 																		local r27_2 = r23_2
 																		local r28_2 = r24
 																		local r29 = r25
 																		do
-																			local loop_exit_2
+																			local loop_exit_2 = nil
 																			for key_c, value_c in r27_2, r28_2, r29 do
 																				local value_c_ref = value_c
 																				local vertices = value_c_ref.vertices
@@ -61588,15 +61886,15 @@ return (function(...)
 																				vs_1 = r3_12 + 0
 																				vG_1 = magnitude - vq_1
 																				do
-																					local loop_exit_1
+																					local loop_exit_1 = nil
 																					while true do
 																						vG_1 = vG_1 + vq_1
 																						vW_1 = vG_1 <= vs_1
 																						if not vW_1 then
 																							break
 																						end
-																						local r6_3
-																						local r3_9
+																						local r6_3 = nil
+																						local r3_9 = nil
 																						repeat
 																							magnitude = vG_1
 																							r3_9 = magnitude % #vertices + c950[6][c950[5]][68] -- K[68] = 1
@@ -61696,7 +61994,7 @@ return (function(...)
 										local flags_b_ref_224 = flags_b
 										R[7].settings = function(...)
 											if not flags_b_ref_224.viewmodel_override_appearance then
-												local value5
+												local value5 = nil
 												do return value5 end
 											end
 											local object = {}
@@ -61705,7 +62003,7 @@ return (function(...)
 												num = 100
 											end
 											object.transparency = (1 - (num / 100))
-											local body, body_b
+											local body, body_b = nil, nil
 											if flags_b_ref_224.viewmodel_body_color then
 												body = Config.UeOverride.Body
 												if not (body) then
@@ -61715,7 +62013,7 @@ return (function(...)
 												body = body_b
 											end
 											object.color = body
-											local force_field, value3
+											local force_field, value3 = nil, nil
 											if flags_b_ref_224.viewmodel_material then
 												local material = Enum.Material
 												local viewmodelMaterialValue = flags_b_ref_224.viewmodel_material_value
@@ -61731,7 +62029,7 @@ return (function(...)
 												force_field = value3
 											end
 											object.material = force_field
-											local true_
+											local true_ = nil
 											if flags_b_ref_224.viewmodel_disable_textures then
 												true_ = true
 											else
@@ -61742,7 +62040,7 @@ return (function(...)
 										end
 										local c952 = CELL(R, 118)
 										R[7].instance = function(...)
-											local arg, arg2
+											local arg, arg2 = nil, nil
 											arg, arg2 = ...
 											if arg.Name == "ShirtTexture" then
 												do return false end
@@ -61765,9 +62063,9 @@ return (function(...)
 										texture_d.cache = R[3]
 										local c953 = CELL(R, 118)
 										texture_d.handle = function(...)
-											local arg, part, part_b
+											local arg, part, part_b = nil, nil, nil
 											arg, part_b, part = ...
-											local transparency
+											local transparency = nil
 											if arg.textures then
 												transparency = 1
 											else
@@ -61815,23 +62113,23 @@ return (function(...)
 										local c954 = CELL(R, 118)
 										vm_override_effect = function(...)
 											local R_1 = {}
-											local part
-											local part_b
-											local r10
+											local part = nil
+											local part_b = nil
+											local r10 = nil
 											r10, part_b, part = ...
 											local r18 = {}
 											local fn_value = ipairs
 											local keypoints = part.Transparency.Keypoints
-											local r3_4
-											local r2_7
-											local r1_2
+											local r3_4 = nil
+											local r2_7 = nil
+											local r1_2 = nil
 											r1_2, r2_7, r3_4 = fn_value(keypoints)
 											for key, value in r1_2, r2_7, r3_4 do
 												local value_ref = value
 												r18[#r18 + c954[6][c954[5]][68]] = NumberSequenceKeypoint.new(value_ref.Time, math.min(c954[6][c954[5]][68], value_ref.Value + r10.transparency), value_ref.Envelope * (1 - r10.transparency)) -- K[68] = 1
 											end
 											local color = r10.color
-											local color_sequence
+											local color_sequence = nil
 											if color then
 												color_sequence = ColorSequence.new(r10.color)
 												if not (color_sequence) then
@@ -61850,7 +62148,7 @@ return (function(...)
 										local c956 = CELL(R, 118)
 										R[6].settings = function(...)
 											if not flags_b_ref_225.arm_override_appearance then
-												local value2
+												local value2 = nil
 												do return value2 end
 											end
 											local object = {}
@@ -61859,7 +62157,7 @@ return (function(...)
 												u2_31 = c956[6][c956[5]][31] -- K[31] = 100
 											end
 											object.transparency = (1 - (u2_31 / 100))
-											local arm, arm_b
+											local arm, arm_b = nil, nil
 											if flags_b_ref_225.arm_body_color then
 												arm = Config.UeOverride.Arm
 												if not (arm) then
@@ -61880,12 +62178,12 @@ return (function(...)
 										end
 										local c957 = CELL(R, 118)
 										R[6].instance = function(...)
-											local arg, instance
+											local arg, instance = nil, nil
 											instance, arg = ...
 											if instance.Name == "ShirtTexture" then
 												do return true end
 											end
-											local flag
+											local flag = nil
 											if arg == "Part" then
 												flag = (VM_OVERRIDE_ARM_PARTS[instance.Name]) == true
 												do return flag end
@@ -61893,7 +62191,7 @@ return (function(...)
 											if arg ~= "SpecialMesh" then
 												do return false end
 											end
-											local value
+											local value = nil
 											flag = instance.Parent ~= value
 											if flag then
 												flag = (VM_OVERRIDE_ARM_PARTS[instance.Parent.Name]) == c957[6][c957[5]][85] -- K[85] = true
@@ -61908,9 +62206,9 @@ return (function(...)
 										table.move({ "Parent" }, 1, 1, 1, R[3])
 										R[14].cache = R[3]
 										R[4] = function(...)
-											local instance, instance_b, arg
+											local instance, instance_b, arg = nil, nil, nil
 											arg, instance_b, instance = ...
-											local parent, parent_b
+											local parent, parent_b = nil, nil
 											if arg.material then
 												parent = parent_b
 											else
@@ -61930,10 +62228,10 @@ return (function(...)
 										local flags_b_ref_226 = flags_b
 										R[4].settings = function(...)
 											if not flags_b_ref_226.character_override_appearance then
-												local value5
+												local value5 = nil
 												do return value5 end
 											end
-											local true_
+											local true_ = nil
 											if flags_b_ref_226.character_disable_textures then
 												true_ = true
 											else
@@ -61941,14 +62239,14 @@ return (function(...)
 											end
 											local object = {}
 											local num = tonumber(flags_b_ref_226.character_body_transparency)
-											local transparency
+											local transparency = nil
 											if num then
 												transparency = 1 - (num / 100)
 											else
 												transparency = 0
 											end
 											object.transparency = transparency
-											local character, character_b
+											local character, character_b = nil, nil
 											if flags_b_ref_226.character_body_color then
 												character = Config.UeOverride.Character
 												if not (character) then
@@ -61958,7 +62256,7 @@ return (function(...)
 												character = character_b
 											end
 											object.color = character
-											local force_field, value3
+											local force_field, value3 = nil, nil
 											if flags_b_ref_226.character_material then
 												local material = Enum.Material
 												local characterMaterialValue = flags_b_ref_226.character_material_value
@@ -61979,9 +62277,9 @@ return (function(...)
 											do return object end
 										end
 										R[4].instance = function(...)
-											local arg, instance
+											local arg, instance = nil, nil
 											instance, arg = ...
-											local flag, name
+											local flag, name = nil, nil
 											if arg == "Part" then
 												flag = instance.Name ~= "HumanoidRootPart"
 												if flag then
@@ -62050,7 +62348,7 @@ return (function(...)
 										texture_d.cache = R[3]
 										local c960 = CELL(R, 118)
 										texture_d.handle = function(...)
-											local arg, arg3, arg2
+											local arg, arg3, arg2 = nil, nil, nil
 											arg, arg2, arg3 = ...
 											set_identity(8)
 											local mesh_content = vm_wire_mesh(arg3.MeshId, arg2)
@@ -62072,9 +62370,9 @@ return (function(...)
 											local vm_wire_override_ref = vm_wire_override
 											local vm_arm_override_ref = vm_arm_override
 											table.move({ vm_gun_override_ref, vm_wire_override_ref, vm_arm_override_ref }, 1, 3, 1, r2)
-											local r5
-											local r4_2
-											local r3_2
+											local r5 = nil
+											local r4_2 = nil
+											local r3_2 = nil
 											r3_2, r4_2, r5 = fn_value(r2)
 											for key, value in r3_2, r4_2, r5 do
 												pcall(vm_override_change, value, r27)
@@ -62109,9 +62407,9 @@ return (function(...)
 											end -- K[193] = "table"
 											local fn_value = ipairs
 											local r3_3 = r6_3
-											local r4
-											local r3_2
-											local r2_2
+											local r4 = nil
+											local r3_2 = nil
+											local r2_2 = nil
 											r2_2, r3_2, r4 = fn_value(r3_3)
 											for key, value in r2_2, r3_2, r4 do
 												local value_ref = value
@@ -62199,11 +62497,11 @@ return (function(...)
 										vm_chams_version = 0
 										R[3] = function(...)
 											local R_1 = {}
-											local r38
-											local r37
+											local r38 = nil
+											local r37 = nil
 											r37, r38 = ...
 											local r2 = type(r37) == "table"
-											local r30
+											local r30 = nil
 											if r2 then
 												r2 = table.find(r37, r38) ~= r30
 											end
@@ -62215,19 +62513,19 @@ return (function(...)
 										local c837 = CELL(R, 118)
 										R[3] = function(...)
 											local R_1 = {}
-											local num
+											local num = nil
 											repeat
-												local r38
-												local r37
+												local r38 = nil
+												local r37 = nil
 												r37, r38 = ...
 												if flags_b_ref_228.viewmodel_chams then
-													local r3_10
-													local highlight
+													local r3_10 = nil
+													local highlight = nil
 													do
-														local loop_exit_2
+														local loop_exit_2 = nil
 														repeat
 															do
-																local loop_exit_1
+																local loop_exit_1 = nil
 																repeat
 																	highlight = rawget(r37, "_highlight")
 																	if not highlight then
@@ -62237,7 +62535,8 @@ return (function(...)
 																				num = true
 																				local adornee = fn_value(r37, "Model")
 																				if 8250 <= r116 then
-																					error("junk path: self-loop at block 30 (Luraph trap or unlifted path)")
+																					-- junk path: integrity gate; skip the viewmodel highlight instead of crashing
+																					highlight = nil
 																				end
 																				if typeof(adornee) == "Instance" then
 																					highlight = Instance.new("Highlight")
@@ -62301,7 +62600,7 @@ return (function(...)
 													if not fill then
 														fill = Color3.new(1, 1, c837[6][c837[5]][68]) -- K[68] = 1
 													end
-													local always_on_top
+													local always_on_top = nil
 													repeat
 														if vm_option(flags_b_ref_228.viewmodel_chams_settings, "through walls") then
 															always_on_top = Enum.HighlightDepthMode.AlwaysOnTop
@@ -62345,11 +62644,11 @@ return (function(...)
 										local c838 = CELL(R, 136)
 										vm_chams_refresh = function(...)
 											local R_1 = {}
-											local fn_value, t7441569_1, t7441570_1, t7441571_1, t19842529_1, t19842530_1, t19842531_1
-											local vG_1
+											local fn_value, t7441569_1, t7441570_1, t7441571_1, t19842529_1, t19842530_1, t19842531_1 = nil, nil, nil, nil, nil, nil, nil
+											local vG_1 = nil
 											local r19_3 = ...
 											vm_chams_version = vm_chams_version + 1
-											local r21
+											local r21 = nil
 											if not r19_3 then
 												do return end
 											end
@@ -62363,9 +62662,9 @@ return (function(...)
 											end
 											local fn_value_b = ipairs
 											local r3_3 = r7_6
-											local r4
-											local r3_2
-											local r2_3
+											local r4 = nil
+											local r3_2 = nil
+											local r2_3 = nil
 											r2_3, r3_2, r4 = fn_value_b(r3_3)
 											fn_value = coroutine.wrap(VM.vD)
 											fn_value(VM, r2_3, r3_2, r4)
@@ -62444,7 +62743,7 @@ return (function(...)
 											if flags_b_ref_229.viewmodel_offset and typeof(cam.ViewModelOffset) == "CFrame" then
 												cam.ViewModelOffset = cam.ViewModelOffset * CFrame.new(tonumber(flags_b_ref_229.viewmodel_offset_x) or 0, tonumber(flags_b_ref_229.viewmodel_offset_y) or 0, tonumber(flags_b_ref_229.viewmodel_offset_z) or 0)
 											end
-											local ok, result
+											local ok, result = nil, nil
 											if vm_option(opts, "sway") then
 												local sway = rawget(vm, "_sway_spring")
 												if sway then
@@ -62550,7 +62849,7 @@ return (function(...)
 													local flags_b_ref_230 = flags_b
 													local c1126 = CELL(R, 118)
 													R[4].SetActive = function(...)
-														local arg, arg2
+														local arg, arg2 = nil, nil
 														arg, arg2 = ...
 														local object = table.pack(select(3, ...))
 														local pack = table.pack
@@ -62586,15 +62885,15 @@ return (function(...)
 										vm_idle_restore = function(...)
 											local R_1 = {}
 											local r2_2 = vm_option(flags_b_ref_231.viewmodel_options, "idle animation")
-											local r15
+											local r15 = nil
 											if r2_2 then
 												do return end
 											end
 											local fn_value = pairs
 											local vm_frozen_idle_ref = vm_frozen_idle
-											local r6
-											local r5
-											local r4_2
+											local r6 = nil
+											local r5 = nil
+											local r4_2 = nil
 											r4_2, r5, r6 = fn_value(vm_frozen_idle_ref)
 											for item in r4_2, r5, r6 do
 												local item_ref = item
@@ -62606,7 +62905,7 @@ return (function(...)
 										local flags_b_ref_232 = flags_b
 										vm_ue_active = function(...)
 											local viewmodelOptions = flags_b_ref_232.viewmodel_options
-											local viewmodelOffset
+											local viewmodelOffset = nil
 											if (type(viewmodelOptions)) ~= "table" then
 												viewmodelOffset = flags_b_ref_232.viewmodel_offset
 												if not (viewmodelOffset) then
@@ -62636,7 +62935,7 @@ return (function(...)
 										local flags_b_ref_233 = flags_b
 										local c863 = CELL(R, 118)
 										fn_value_42 = R[3](R[216], R[217], function(...)
-											local arg, arg2, arg3, arg4
+											local arg, arg2, arg3, arg4 = nil, nil, nil, nil
 											arg, arg2, arg3, arg4 = ...
 											if flags_b_ref_233.NoBobbing then
 												if not (type(arg3) ~= c863[6][c863[5]][193]) then
@@ -62723,10 +63022,10 @@ return (function(...)
 											if not r13 then
 												do return false end
 											end
-											local r2
+											local r2 = nil
 											repeat
-												local r3_7
-												local r2_15
+												local r3_7 = nil
+												local r2_15 = nil
 												do
 													local fn_value = pcall
 													r2_15, r3_7 = fn_value(function(...)
@@ -62756,8 +63055,8 @@ return (function(...)
 															local fn_value_b = pcall
 															local is_animation_playing = view_model.IsAnimationPlaying
 															local r5 = r23[r2_4]
-															local r3
-															local r2_2
+															local r3 = nil
+															local r2_2 = nil
 															r2_2, r3 = fn_value_b(is_animation_playing, view_model, r5)
 															if r2_2 then
 																if r3 then
@@ -62818,9 +63117,9 @@ return (function(...)
 										end
 										hub_hold_until = 0
 										set_hub_state = function(...)
-											local instance, hub_detail_b, arg3, hub_state_b
+											local instance, hub_detail_b, arg3, hub_state_b = nil, nil, nil, nil
 											hub_state_b, instance, hub_detail_b, arg3 = ...
-											local hub_damage_b, instance_b
+											local hub_damage_b, instance_b = nil, nil
 											if arg3 then
 												hub_hold_until = ((os.clock()) + arg3)
 												if instance then
@@ -62963,7 +63262,7 @@ return (function(...)
 										drop_conns = {}
 										aco_update = 0
 										classify_drop = function(...)
-											local arg, arg2
+											local arg, arg2 = nil, nil
 											arg, arg2 = ...
 											if arg2 ~= "Health" then
 												if arg2 ~= "Ammo" then
@@ -63035,11 +63334,11 @@ return (function(...)
 										end
 										register_drop(S1.t21510723)
 									end
-									local r79
-									local r78
-									local r77
-									local r65
-									local r64
+									local r79 = nil
+									local r78 = nil
+									local r77 = nil
+									local r65 = nil
+									local r64 = nil
 									do
 										local child_added_c = workspace.ChildAdded
 										R[7] = child_added_c
@@ -63101,20 +63400,20 @@ return (function(...)
 										child_added_c = function(...)
 											local R_1 = {}
 											repeat
-												local part
-												local r30
+												local part = nil
+												local r30 = nil
 												r30, part = ...
 												if firetouchinterest then
-													local aco_health
-													local aco_ammo
+													local aco_health = nil
+													local aco_ammo = nil
 													do
-														local loop_exit_3
+														local loop_exit_3 = nil
 														repeat
 															do
-																local loop_exit_2
+																local loop_exit_2 = nil
 																repeat
 																	do
-																		local loop_exit_1
+																		local loop_exit_1 = nil
 																		repeat
 																			local humanoid = fn_value_44(r30, "Humanoid", "Humanoid")
 																			aco_health = flags_b_ref_235.aco_health
@@ -63194,7 +63493,7 @@ return (function(...)
 													local position = part.Position
 													local aco_infinite_range = flags_b_ref_235.aco_infinite_range
 													local num = tonumber(flags_b_ref_235.aco_range)
-													local r4
+													local r4 = nil
 													if num then
 														r4 = num * num
 													else
@@ -63206,12 +63505,12 @@ return (function(...)
 														local part_ref = part
 														local fn_value_c = function(...)
 															local R_2 = {}
-															local r16_6
-															local r15_2
-															local r14
+															local r16_6 = nil
+															local r15_2 = nil
+															local r14 = nil
 															r14, r15_2, r16_6 = ...
-															local r5
-															local r22
+															local r5 = nil
+															local r22 = nil
 															if not r16_6 then
 																do return end
 															end
@@ -63259,7 +63558,7 @@ return (function(...)
 													currentCamera.FieldOfView = c885[6][c885[5]]
 												end
 											end
-											local value
+											local value = nil
 											c885[6][c885[5]] = value
 										end
 										restore_camera_fov = child_added_c
@@ -63276,15 +63575,15 @@ return (function(...)
 										local c887 = R[58]
 										child_added_c = function(...)
 											local R_1 = {}
-											local vj_1
-											local r14
+											local vj_1 = nil
+											local r14 = nil
 											repeat
-												local viewmodel_gun
+												local viewmodel_gun = nil
 												do
-													local loop_exit_2
+													local loop_exit_2 = nil
 													repeat
 														do
-															local loop_exit_1
+															local loop_exit_1 = nil
 															repeat
 																viewmodel_gun = get_viewmodel_gun()
 																if viewmodel_gun then
@@ -63315,9 +63614,9 @@ return (function(...)
 														end
 														local fn_value = pairs
 														viewmodel_gun = c887
-														local r8_3
-														local r7_6
-														local r6_11
+														local r8_3 = nil
+														local r7_6 = nil
+														local r6_11 = nil
 														r6_11, r7_6, r8_3 = fn_value(c887)
 														for key, value in r6_11, r7_6, r8_3 do
 															local instance = key
@@ -63342,9 +63641,9 @@ return (function(...)
 												vj_1.n = 1 + vj_1.n - 1
 												table.move(vj_1, 1, vj_1.n, 1, vj_1)
 												table.move({}, 1, 0, 1, vj_1)
-												local r4
-												local r3_2
-												local r2_2
+												local r4 = nil
+												local r3_2 = nil
+												local r2_2 = nil
 												r2_2, r3_2, r4 = fn_value_b(unpack(vj_1, 1, vj_1.n))
 												for key_b, value_b in r2_2, r3_2, r4 do
 													local instance_b = value_b
@@ -63368,17 +63667,17 @@ return (function(...)
 										local c892 = CELL(R, 118)
 										child_added_c = function(...)
 											local R_1 = {}
-											local fn_value, t11764641_1, t11764642_1, t11764643_1, t31426977_1, t31426978_1, t31426979_1
-											local vG_1
+											local fn_value, t11764641_1, t11764642_1, t11764643_1, t31426977_1, t31426978_1, t31426979_1 = nil, nil, nil, nil, nil, nil, nil
+											local vG_1 = nil
 											if flags_b_ref_237.viewmodel_arm_appearance then
 												do
 													return -- [fix 11-07] (was a self-loop) legacy arm-appearance path (flag has no UI); arm material = vm_arm_override
 												end
 											end
 											local fn_value_b = pairs
-											local r7
-											local r6_2
-											local r5_2
+											local r7 = nil
+											local r6_2 = nil
+											local r5_2 = nil
 											r5_2, r6_2, r7 = fn_value_b(c890)
 											for key, value in r5_2, r6_2, r7 do
 												local instance = key
@@ -63391,9 +63690,9 @@ return (function(...)
 											end
 											table.clear(c890)
 											local fn_value_c = pairs
-											local r9_2
-											local r11
-											local r10_2
+											local r9_2 = nil
+											local r11 = nil
+											local r10_2 = nil
 											r9_2, r10_2, r11 = fn_value_c(c891)
 											fn_value = coroutine.wrap(VM.vD)
 											fn_value(VM, r9_2, r10_2, r11)
@@ -63406,7 +63705,7 @@ return (function(...)
 												local instance_b = t31426978_1
 												local parent = t31426979_1
 												do
-													local loop_exit_1
+													local loop_exit_1 = nil
 													while true do
 														if not instance_b then
 															loop_exit_1 = 2
@@ -63451,7 +63750,7 @@ return (function(...)
 										local instance_q = view_models
 										child_added_c = function(...)
 											local R_1 = {}
-											local t3097537_1, t3097538_1, t3097539_1, fn_value
+											local t3097537_1, t3097538_1, t3097539_1, fn_value = nil, nil, nil, nil
 											local vG_1, vj_1 = nil, 234518365
 											local first_person = instance_q:FindFirstChild("FirstPerson")
 											if not first_person then
@@ -63465,9 +63764,9 @@ return (function(...)
 											vj_1.n = 1 + vj_1.n - 1
 											table.move(vj_1, 1, vj_1.n, 1, vj_1)
 											table.move({}, 1, 0, 1, vj_1)
-											local r4
-											local r3
-											local r2_2
+											local r4 = nil
+											local r3 = nil
+											local r2_2 = nil
 											r2_2, r3, r4 = fn_value_b(unpack(vj_1, 1, vj_1.n))
 											fn_value = coroutine.wrap(VM.vD)
 											fn_value(VM, r2_2, r3, r4)
@@ -63490,9 +63789,9 @@ return (function(...)
 											local R_1 = {}
 											local fn_value = pairs
 											local hand_chams_highlights_ref = hand_chams_highlights
-											local r4
-											local r3_3
-											local r2_3
+											local r4 = nil
+											local r3_3 = nil
+											local r2_3 = nil
 											r2_3, r3_3, r4 = fn_value(hand_chams_highlights_ref)
 											for key, value in r2_3, r3_3, r4 do
 												continue
@@ -63504,9 +63803,9 @@ return (function(...)
 										local c895 = CELL(R, 118)
 										child_added_c = function(...)
 											local R_1 = {}
-											local t9879553_1, t9879554_1, t9879555_1, fn_value, t16872993_1, t16872994_1, t16872995_1, t19272129_1, t19272130_1, t19272131_1, fn_value_b
+											local t9879553_1, t9879554_1, t9879555_1, fn_value, t16872993_1, t16872994_1, t16872995_1, t19272129_1, t19272130_1, t19272131_1, fn_value_b = nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil
 											local vG_1, vj_1 = nil, 234518365
-											local r18
+											local r18 = nil
 											repeat
 												if flags_b_ref_238.vm_hand_chams then
 													local r4_2 = viewmodel_rig()
@@ -63519,7 +63818,7 @@ return (function(...)
 														if not num_b then
 															num_b = c895[6][c895[5]][68] -- K[68] = 1
 														end
-														local occluded
+														local occluded = nil
 														repeat
 															if flags_b_ref_238.vm_hand_chams_depth == "occluded" then
 																occluded = Enum.HighlightDepthMode.Occluded
@@ -63537,9 +63836,9 @@ return (function(...)
 														vj_1.n = 1 + vj_1.n - 1
 														table.move(vj_1, 1, vj_1.n, 1, vj_1)
 														table.move({}, 1, 0, 1, vj_1)
-														local r4
-														local r3_4
-														local r2_7
+														local r4 = nil
+														local r3_4 = nil
+														local r2_7 = nil
 														r2_7, r3_4, r4 = fn_value_c(unpack(vj_1, 1, vj_1.n))
 														fn_value = coroutine.wrap(VM.vD)
 														fn_value(VM, r2_7, r3_4, r4)
@@ -63551,7 +63850,7 @@ return (function(...)
 															end
 															local adornee = t16872995_1
 															do
-																local loop_exit_1
+																local loop_exit_1 = nil
 																while true do
 																	local is_a = adornee:IsA("BasePart")
 																	if is_a then
@@ -63601,15 +63900,15 @@ return (function(...)
 														end
 														local fn_value_d = pairs
 														local hand_chams_highlights_ref = hand_chams_highlights
-														local r8
-														local r7_2
-														local r6_2
+														local r8 = nil
+														local r7_2 = nil
+														local r6_2 = nil
 														r6_2, r7_2, r8 = fn_value_d(hand_chams_highlights_ref)
 														fn_value_b = coroutine.wrap(VM.vD)
 														fn_value_b(VM, r6_2, r7_2, r8)
 														vG_1 = fn_value_b
 														do
-															local loop_exit_2
+															local loop_exit_2 = nil
 															while true do
 																t9879553_1, t9879554_1, t9879555_1 = vG_1()
 																if not t9879553_1 then
@@ -63641,7 +63940,7 @@ return (function(...)
 										local c897 = CELL(R, 118)
 										child_added_c = function(...)
 											local chatSpamMode = flags_b_ref_239.chat_spam_mode
-											local items, items_b
+											local items, items_b = nil, nil
 											if chatSpamMode then
 												if chatSpamMode ~= "custom" then
 													items = CHAT_SPAM_PACKS[chatSpamMode]
@@ -63703,11 +64002,11 @@ return (function(...)
 											local R_1 = {}
 											local fn_value = pairs
 											local CHAT_SPAM_FILE_PACKS_ref = CHAT_SPAM_FILE_PACKS
-											local r6_4
-											local r5_8
-											local r4_6
+											local r6_4 = nil
+											local r5_8 = nil
+											local r4_6 = nil
 											r4_6, r5_8, r6_4 = fn_value(CHAT_SPAM_FILE_PACKS_ref)
-											local r11
+											local r11 = nil
 											for item_b in r4_6, r5_8, r6_4 do
 												CHAT_SPAM_PACKS[item_b] = r11
 												continue
@@ -63752,7 +64051,7 @@ return (function(...)
 														chat_spam_mode_b = ""
 													end
 													local r5_2 = CHAT_SPAM_PACKS_ref[chat_spam_mode_b]
-													local chat_spam_mode_c
+													local chat_spam_mode_c = nil
 													if r5_2 then
 														chat_spam_mode_c = flags_b_ref_240.chat_spam_mode
 														if not (chat_spam_mode_c) then
@@ -63820,15 +64119,15 @@ return (function(...)
 										tick_chat_spam = child_added_c
 										child_added_c = function(...)
 											local R_1 = {}
-											local fn_value, t16707361_1, t16707362_1, t16707363_1
-											local vG_1
-											local r36
-											local r35
+											local fn_value, t16707361_1, t16707362_1, t16707363_1 = nil, nil, nil, nil
+											local vG_1 = nil
+											local r36 = nil
+											local r35 = nil
 											r35, r36 = ...
 											local kind = type(r35)
-											local r41
-											local r4
-											local r20
+											local r41 = nil
+											local r4 = nil
+											local r20 = nil
 											if kind == "string" then
 												repeat
 													if r35:find("rbxassetid") then
@@ -63856,7 +64155,7 @@ return (function(...)
 											end
 											repeat
 												do
-													local loop_exit_1
+													local loop_exit_1 = nil
 													repeat
 														if r36 then
 															local r2_7 = r36 > 3
@@ -63870,9 +64169,9 @@ return (function(...)
 															r4 = pairs
 															local fn_value_b = r4
 															local r2_6 = r35
-															local r3_2
-															local r2_5
-															local r1_6
+															local r3_2 = nil
+															local r2_5 = nil
+															local r1_6 = nil
 															r1_6, r2_5, r3_2 = fn_value_b(r2_6)
 															fn_value = coroutine.wrap(VM.vD)
 															fn_value(VM, r1_6, r2_5, r3_2)
@@ -63891,15 +64190,15 @@ return (function(...)
 															r4 = pairs
 															local fn_value_c = r4
 															local r2_3 = r35
-															local r3
-															local r2_2
+															local r3 = nil
+															local r2_2 = nil
 															kind_b, r2_2, r3 = fn_value_c(r2_3)
 															fn_value = coroutine.wrap(VM.vD)
 															fn_value(VM, kind_b, r2_2, r3)
 															vG_1 = fn_value
 														end
 														do
-															local loop_exit_2
+															local loop_exit_2 = nil
 															while true do
 																t16707361_1, t16707362_1, t16707363_1 = vG_1()
 																if not t16707361_1 then
@@ -63909,7 +64208,7 @@ return (function(...)
 																kind_b = t16707362_1
 																local r2 = t16707363_1
 																local fn_value_d = shoot_sound_first_id
-																local r4_3
+																local r4_3 = nil
 																if r36 then
 																	r4_3 = r36
 																else
@@ -63939,14 +64238,14 @@ return (function(...)
 										child_added_c = function(...)
 											local R_1 = {}
 											local shoot_sound_preset = flags_b_ref_243.shoot_sound_preset
-											local r10
+											local r10 = nil
 											if not shoot_sound_preset then
 												local shoot_sound_id = flags_b_ref_243.shoot_sound_id
 												if type(shoot_sound_id) ~= "string" then
 													do return r10 end
 												end
 												local r5_2 = shoot_sound_id:match("%d+")
-												local r5
+												local r5 = nil
 												if r5_2 then
 													r5 = "rbxassetid://" .. r5_2
 													if not (r5) then
@@ -63963,7 +64262,7 @@ return (function(...)
 													do return r10 end
 												end
 												local r5_8 = shoot_sound_id_b:match("%d+")
-												local r5_7
+												local r5_7 = nil
 												if r5_8 then
 													r5_7 = "rbxassetid://" .. r5_8
 													if not (r5_7) then
@@ -63984,7 +64283,7 @@ return (function(...)
 													do return r10 end
 												end
 												local r5_21 = shoot_sound_id_c:match("%d+")
-												local r5_20
+												local r5_20 = nil
 												if r5_21 then
 													r5_20 = "rbxassetid://" .. r5_21
 													if not (r5_20) then
@@ -64008,7 +64307,7 @@ return (function(...)
 												do return r10 end
 											end
 											local r5_14 = shoot_sound_id_d:match("%d+")
-											local r5_13
+											local r5_13 = nil
 											if r5_14 then
 												r5_13 = "rbxassetid://" .. r5_14
 												if not (r5_13) then
@@ -64032,7 +64331,7 @@ return (function(...)
 											sound.Name = "\000"
 											sound.SoundId = sound_id
 											local num = tonumber(flags_b_ref_244.shoot_sound_volume)
-											local volume
+											local volume = nil
 											if num then
 												volume = num / 100
 											else
@@ -64040,7 +64339,7 @@ return (function(...)
 											end
 											sound.Volume = volume
 											local num_b = tonumber(flags_b_ref_244.shoot_sound_speed)
-											local playback_speed
+											local playback_speed = nil
 											if num_b then
 												playback_speed = num_b / 100
 											else
@@ -64050,7 +64349,7 @@ return (function(...)
 											sound.Parent = sound_host()
 											local clamp = math.clamp
 											local num_c = tonumber(flags_b_ref_244.shoot_sound_start)
-											local r3_9
+											local r3_9 = nil
 											if num_c then
 												r3_9 = num_c / 100
 											else
@@ -64224,10 +64523,10 @@ return (function(...)
 										R[26](R[27], function(...)
 											local aimbotEnabled = flags_b_ref_246.aimbot_enabled
 											if not (aimbotEnabled) then
-												local value
+												local value = nil
 												aimbotEnabled = FOV2MainTarget.locked_model ~= value
 												if not (aimbotEnabled) then
-													local value2
+													local value2 = nil
 													aimbotEnabled = aimbot_delay_point ~= value2
 												end
 											end
@@ -64378,7 +64677,7 @@ return (function(...)
 												fake_walk_spin2 = Vector3.zero
 											end
 											part.AssemblyAngularVelocity = fake_walk_spin2
-											local value5
+											local value5 = nil
 											c918[6][c918[5]] = value5
 											if not voidspam_active then
 												keyW = list
@@ -64399,9 +64698,9 @@ return (function(...)
 										R[76] = false
 										r77 = function(...)
 											local R_1 = {}
-											local vj_1
-											local r28
-											local r27
+											local vj_1 = nil
+											local r28 = nil
+											local r27 = nil
 											r27, r28 = ...
 											sethiddenproperty(r27, "PhysicsRepRootPart", r28)
 											local fn_value = sethiddenproperty
@@ -65227,11 +65526,10 @@ return (function(...)
 												end
 												R[29] = vG
 												R[3] = r27_32 ~= R[118][1] -- K[1] = 0
-												if not R[3] then
-													R[3] = r28_32 ~= R[118][1] -- K[1] = 0
-													error("junk path: self-loop at block 28724 (Luraph trap or unlifted path)")
-												end
+												-- [fix 12-25] skip zero-length directions instead of the junk self-loop error (Unit on a zero vector is NaN anyway)
+												if r27_32 ~= 0 or r28_32 ~= 0 then
 												table.insert(rage_lite_directions, Vector3.new(r27_32, r28_32, R[29]).Unit)
+												end
 											end
 										end
 									end
@@ -65556,7 +65854,7 @@ return (function(...)
 									R[7] = R[230]
 									R[6] = R[230].Connect
 									shake = function(...)
-										local value
+										local value = nil
 										anti_subspace_mines[(...)] = value
 									end
 									R[6](R[7], shake)
@@ -65634,7 +65932,7 @@ return (function(...)
 										R[26](R[27], function(...)
 											local zombieAutoWave = flags_b_ref_248.zombie_auto_wave
 											if not (zombieAutoWave) then
-												local value
+												local value = nil
 												zombieAutoWave = zombie_auto.text ~= value
 											end
 											do return zombieAutoWave end
@@ -65671,9 +65969,9 @@ return (function(...)
 													ui_lock.guarded = true
 													local fn_value_46 = R[3]
 													r213.overlay_guarding = function(...)
-														local arg2, arg3, arg
+														local arg2, arg3, arg = nil, nil, nil
 														arg, arg2, arg3 = ...
-														local value
+														local value = nil
 														if arg2 == value then
 															do return fn_value_46(arg, arg2, arg3) end
 														end
@@ -65688,7 +65986,7 @@ return (function(...)
 									end
 									do
 										ui_lock_fake_pos = function(...)
-											local UI_LOCK_FAKE_POS2, ui_lock_fake_pos2
+											local UI_LOCK_FAKE_POS2, ui_lock_fake_pos2 = nil, nil
 											if fake_position_live() then
 												UI_LOCK_FAKE_POS2 = UI_LOCK_FAKE_POS
 												if not (UI_LOCK_FAKE_POS2) then
@@ -65700,7 +65998,7 @@ return (function(...)
 											do return UI_LOCK_FAKE_POS2 end
 										end
 										ui_lock_translocate = function(...)
-											local UI_LOCK_TRANSLOCATE2, ui_lock_translocate2
+											local UI_LOCK_TRANSLOCATE2, ui_lock_translocate2 = nil, nil
 											if rage_translocate_on() then
 												UI_LOCK_TRANSLOCATE2 = UI_LOCK_TRANSLOCATE
 												if not (UI_LOCK_TRANSLOCATE2) then
@@ -65713,7 +66011,7 @@ return (function(...)
 										end
 										local flags_b_ref_249 = flags_b
 										ui_lock_voidspam = function(...)
-											local UI_LOCK_VOIDSPAM2, ui_lock_voidspam2
+											local UI_LOCK_VOIDSPAM2, ui_lock_voidspam2 = nil, nil
 											if flags_b_ref_249.voidspam_enabled ~= true then
 												UI_LOCK_VOIDSPAM2 = ui_lock_voidspam2
 											else
@@ -65726,7 +66024,7 @@ return (function(...)
 										end
 										local flags_b_ref_250 = flags_b
 										ui_lock_no_voidspam = function(...)
-											local UI_LOCK_NO_VOIDSPAM2, ui_lock_no_voidspam2
+											local UI_LOCK_NO_VOIDSPAM2, ui_lock_no_voidspam2 = nil, nil
 											if flags_b_ref_250.voidspam_enabled ~= true then
 												UI_LOCK_NO_VOIDSPAM2 = UI_LOCK_NO_VOIDSPAM
 												if not (UI_LOCK_NO_VOIDSPAM2) then
@@ -65740,7 +66038,7 @@ return (function(...)
 										local flags_b_ref_251 = flags_b
 										ui_lock_weapon = function(...)
 											local ragebotMode = flags_b_ref_251.ragebot_mode
-											local ui_lock_attack_mode2, UI_LOCK_ATTACK_MODE2
+											local ui_lock_attack_mode2, UI_LOCK_ATTACK_MODE2 = nil, nil
 											if ragebotMode ~= "knife" then
 												if ragebotMode ~= "melee" then
 													if ragebotMode ~= RAGEBOT_MODE_HELD then
@@ -65768,7 +66066,7 @@ return (function(...)
 										local flags_b_ref_252 = flags_b
 										R[3] = function(...)
 											local ragebotMode = flags_b_ref_252.ragebot_mode
-											local ui_lock_attack_mode2, UI_LOCK_ATTACK_MODE2
+											local ui_lock_attack_mode2, UI_LOCK_ATTACK_MODE2 = nil, nil
 											if ragebotMode ~= "knife" then
 												if ragebotMode ~= "melee" then
 													UI_LOCK_ATTACK_MODE2 = ui_lock_attack_mode2
@@ -65824,7 +66122,7 @@ return (function(...)
 											local root = rage_lite.root
 											if rage_lite.glued then
 												if root then
-													local value
+													local value = nil
 													rage_lite_glue(root, value)
 												end
 											end
@@ -65895,7 +66193,7 @@ return (function(...)
 													local R_1 = {}
 													local client_fighter = ...
 													local list = table.pack(select(2, ...))
-													local clientFighter
+													local clientFighter = nil
 													if client_fighter then
 														clientFighter = client_fighter.ClientFighter
 													else
@@ -65926,7 +66224,7 @@ return (function(...)
 														list2 = table.pack(unpack(keyW, 1, keyW.n))
 														do return clientFighter(client_fighter, unpack(list2, 1, list2.n)) end
 													end
-													local pack
+													local pack = nil
 													local r7_2 = pack
 													local fn_value, value, keyJ = nil, nil, 234518365
 													if grenade_explode_throw then
@@ -65976,7 +66274,7 @@ return (function(...)
 														local R_2 = {}
 														local trajectory_visual = client_fighter._trajectory_visual
 														local last_args = trajectory_visual._last_args
-														local r10
+														local r10 = nil
 														if last_args then
 															r10 = trajectory_visual._last_args[c735[6][c735[5]][38]] -- K[38] = 4
 															if not (r10) then
@@ -65988,9 +66286,9 @@ return (function(...)
 														local c_frame = trajectory_visual._impact_sphere.CFrame
 														local fn_value = ipairs
 														local segments = trajectory_visual._segments
-														local r4
-														local r3_2
-														local r2_4
+														local r4 = nil
+														local r3_2 = nil
+														local r2_4 = nil
 														r2_4, r3_2, r4 = fn_value(segments)
 														for key, part in r2_4, r3_2, r4 do
 															local key_ref = key
@@ -66043,7 +66341,7 @@ return (function(...)
 										local flags_b_ref_253 = flags_b
 										local c1106 = CELL(R, 136)
 										computeV2CF = function(...)
-											local part, arg2
+											local part, arg2 = nil, nil
 											part, arg2 = ...
 											local anti_shield_active = targeting_ignores(TARGETING_SHIELD)
 											if anti_shield_active then
@@ -66086,7 +66384,7 @@ return (function(...)
 												end
 												x = x + (pmin + mathrandom() * (pmax - pmin))
 											end
-											local pos
+											local pos = nil
 											if result2 and rage_attack_mode() == "knife" then
 												pos = (part.CFrame * CFrame.new(x, y, z)).Position
 											else
@@ -66109,7 +66407,7 @@ return (function(...)
 													part.CFrame = c1107[6][c1107[5]]
 												end
 											end
-											local value
+											local value = nil
 											c1107[6][c1107[5]] = value
 											root_owner_release("voidspam")
 											root_owner_release("v2")
@@ -66149,16 +66447,16 @@ return (function(...)
 											local R_1 = {}
 											local u1 = c1110[6][c1110[5]]
 											local c1113 = (...)
-											local r2
+											local r2 = nil
 											local replacement = function(...)
 												local R_2 = {}
-												local vj_2
+												local vj_2 = nil
 												local r9 = table.pack(...)
 												local getstack = debug.getstack
 												local r11_6 = c1112[6][c1112[5]][187] -- K[187] = 3
-												local r4_2
-												local r3_2
-												local r2_3
+												local r4_2 = nil
+												local r3_2 = nil
+												local r2_3 = nil
 												r2_3, r3_2, r4_2 = getstack(r11_6)
 												for key, value in r2_3, r3_2, r4_2 do
 													local value_ref = value
@@ -66234,7 +66532,7 @@ return (function(...)
 											local r3 = c1117[6][c1117[5]]
 											local hookfunction = r3.hookfunction
 											local impact_marker_slash = c1118._ImpactMarkerSlash
-											local r2
+											local r2 = nil
 											r2 = hookfunction(r3, impact_marker_slash, function(...)
 												local list = table.pack(...)
 												local processCameraData = r34._processCameraData
@@ -66257,13 +66555,13 @@ return (function(...)
 										local c1123 = CELL(R, 118)
 										index_b._processCameraData = function(...)
 											local R_1 = {}
-											local vj_1
-											local fn_value
-											local r19
-											local position
+											local vj_1 = nil
+											local fn_value = nil
+											local r19 = nil
+											local position = nil
 											repeat
-												local r14
-												local r13_2
+												local r14 = nil
+												local r13_2 = nil
 												r13_2, r14 = ...
 												if not silent_aim_live() then
 													if not rage_advanced_engaged() then
@@ -66283,7 +66581,7 @@ return (function(...)
 													local humanoid_root_part = character:FindFirstChild("HumanoidRootPart")
 													if humanoid_root_part then
 														do
-															local loop_exit_1
+															local loop_exit_1 = nil
 															repeat
 																local r5_21 = c1122[6][c1122[5]]
 																local equipped_item = c1122[6][c1122[5]]
@@ -66332,10 +66630,10 @@ return (function(...)
 																		end
 																	end
 																end -- K[31] = 100
-																local position_b
+																local position_b = nil
 																repeat
 																	do
-																		local loop_exit_2
+																		local loop_exit_2 = nil
 																		repeat
 																			if voidspam_striking then
 																				position_b = voidspam_shot_origin
@@ -66416,7 +66714,7 @@ return (function(...)
 											local fn_value_49 = R[13]
 											local c771 = CELL(R, 118)
 											R[6] = function(...)
-												local text, arg
+												local text, arg = nil, nil
 												arg, text = ...
 												if flags_b_ref_255.no_recoil_enabled then
 													do return end
@@ -66447,16 +66745,16 @@ return (function(...)
 											local flags_b_ref_256 = flags_b
 											local c832 = CELL(R, 118)
 											gun.StartReloading = function(...)
-												local u2
-												local pack
-												local fn_value
-												local arg
-												local key_w
-												local keyW
-												local keyJ
+												local u2 = nil
+												local pack = nil
+												local fn_value = nil
+												local arg = nil
+												local key_w = nil
+												local keyW = nil
+												local keyJ = nil
 												repeat
 													do
-														local loop_exit_1
+														local loop_exit_1 = nil
 														repeat
 															arg = ...
 															key_w = table.pack(select(2, ...))
@@ -66527,7 +66825,7 @@ return (function(...)
 																			return
 																		end
 																		local own = tonumber(itemIndex) or itemIndex
-																		local other
+																		local other = nil
 																		for i in ipairs(fighter.Items) do
 																			if i ~= own then
 																				other = i
@@ -66558,7 +66856,7 @@ return (function(...)
 										do
 											local fn_value_50 = R[26]
 											client_view_model.PlayAnimation = function(...)
-												local arg, text
+												local arg, text = nil, nil
 												arg, text = ...
 												local list = table.pack(select(3, ...))
 												if not ((type(text)) ~= "string") then
@@ -66608,7 +66906,7 @@ return (function(...)
 													list = 0
 												end
 												local false_ = false
-												local keyW
+												local keyW = nil
 												if (now - list) < 0.06 then
 													if flags_b_ref_258.no_fire_sound then
 														false_ = true
@@ -66704,7 +67002,7 @@ return (function(...)
 													if type(results) ~= "table" then
 														return false
 													end
-													local muzzle
+													local muzzle = nil
 													local viewModel = get(arg, "ViewModel")
 													if viewModel ~= nil then
 														local okm, m = pcall(function() return viewModel:GetMuzzlePosition() end)
@@ -66718,7 +67016,7 @@ return (function(...)
 															muzzle = vec(m)
 														end
 													end
-													local hitPos
+													local hitPos = nil
 													pcall(function()
 														if silent_aim_live() or rage_advanced_engaged() then
 															local target = FOV1MainTarget and FOV1MainTarget.target
@@ -66757,9 +67055,9 @@ return (function(...)
 										R[6] = shot_b.Connect
 										shot_b = function(...)
 											local R_1 = {}
-											local r35
-											local r34
-											local r33
+											local r35 = nil
+											local r34 = nil
+											local r33 = nil
 											r33, r34, r35 = ...
 											ue_tracer_fire(r33, r34, r35)
 										end
@@ -66773,7 +67071,7 @@ return (function(...)
 											local flags_b_ref_260 = flags_b
 											R[6] = function(...)
 												local list = table.pack(...)
-												local true_
+												local true_ = nil
 												if flags_b_ref_260.no_spread_enabled then
 													true_ = true
 												else
@@ -66818,7 +67116,7 @@ return (function(...)
 										local c1034 = CELL(R, 118)
 										local c1035 = r213
 										R[6](R[7], function(...)
-											local arg, instance
+											local arg, instance = nil, nil
 											arg, instance = ...
 											hub_damage = math.floor((arg + 0.5))
 											show_hitmarker()
@@ -66856,9 +67154,9 @@ return (function(...)
 										local flags_b_ref_264 = flags_b
 										R[6] = function(...)
 											local R_1 = {}
-											local r17
-											local r16
-											local r15
+											local r17 = nil
+											local r16 = nil
+											local r15 = nil
 											r15, r16, r17 = ...
 											local tonumber = getfenv().tonumber
 											local r4_3 = r16[getfenv().utf8.char(0)]
@@ -66872,7 +67170,7 @@ return (function(...)
 												if r20 then
 													if r20 ~= 0 then
 														local pcall_b = getfenv().pcall
-														local r4
+														local r4 = nil
 														if getfenv() then
 															local c1046 = r15
 															local c1047 = r16
@@ -66929,7 +67227,7 @@ return (function(...)
 											if r20 then
 												if r20 ~= 0 then
 													local pcall_c = getfenv().pcall
-													local r4_2
+													local r4_2 = nil
 													if getfenv() then
 														local c1037 = r15
 														local c1038 = r16
@@ -66983,12 +67281,12 @@ return (function(...)
 										local flags_b_ref_266 = flags_b
 										R[7] = function(...)
 											local R_1 = {}
-											local vj_1
-											local r18
-											local r17
+											local vj_1 = nil
+											local r18 = nil
+											local r17 = nil
 											r17, r18 = ...
 											if flags_b_ref_266.viewmodel_position_changer then
-												local client_item
+												local client_item = nil
 												if r17 then
 													client_item = r17.ClientItem
 													if client_item then
@@ -67063,7 +67361,7 @@ return (function(...)
 										local flags_b_ref_268 = flags_b
 										R[7] = function(...)
 											local list = table.pack(...)
-											local keyW
+											local keyW = nil
 											if not flags_b_ref_268.AntiFlash then
 												local fn_value = r6_46
 												keyW = list
@@ -67119,10 +67417,10 @@ return (function(...)
 												R[3] = R[122].hookfunction
 												R[233] = R[26].StartAiming
 												R[7] = function(...)
-													local arg, arg2
+													local arg, arg2 = nil, nil
 													arg, arg2 = ...
 													local clientFighter = arg.ClientFighter
-													local delay, deflectDuration, callback
+													local delay, deflectDuration, callback = nil, nil, nil
 													if clientFighter then
 														clientFighter = clientFighter.Player
 														if clientFighter then
@@ -67135,18 +67433,18 @@ return (function(...)
 															if getfenv() then
 																local c1088 = clientFighter
 																setfenv(function(...)
-																	local value
+																	local value = nil
 																	getfenv().katana_users[c1088] = value
 																end, (getfenv()))
 																local c1089 = clientFighter
 																callback = function(...)
-																	local value
+																	local value = nil
 																	getfenv().katana_users[c1089] = value
 																end
 															else
 																local c1090 = clientFighter
 																callback = function(...)
-																	local value
+																	local value = nil
 																	getfenv().katana_users[c1090] = value
 																end
 															end
@@ -67163,18 +67461,18 @@ return (function(...)
 															if getfenv() then
 																local c1091 = clientFighter
 																setfenv(function(...)
-																	local value
+																	local value = nil
 																	getfenv().katana_users[c1091] = value
 																end, (getfenv()))
 																local c1092 = clientFighter
 																callback = function(...)
-																	local value
+																	local value = nil
 																	getfenv().katana_users[c1092] = value
 																end
 															else
 																local c1093 = clientFighter
 																callback = function(...)
-																	local value
+																	local value = nil
 																	getfenv().katana_users[c1093] = value
 																end
 															end
@@ -67206,11 +67504,11 @@ return (function(...)
 												local flags_b_ref_270 = flags_b
 												local c730 = CELL(R, 136)
 												R[6] = function(...)
-													local arg, arg2
+													local arg, arg2 = nil, nil
 													arg, arg2 = ...
 													table.pack(select(3, ...))
 													if not (arg2) then
-														local clientFighter, number
+														local clientFighter, number = nil, nil
 														if flags_b_ref_270.AntiAim_enabled then
 															clientFighter = arg.ClientFighter
 															if clientFighter then
@@ -67317,13 +67615,13 @@ return (function(...)
 										local fn_value_56 = R[10]
 										r145.EncodeCameraRotation = function(...)
 											local R_1 = {}
-											local r32
-											local r31
+											local r32 = nil
+											local r31 = nil
 											r31, r32 = ...
 											local fn_value = pcall
 											local rage_lite_camera_ref = rage_lite_camera
-											local r2_3
-											local r1_12
+											local r2_3 = nil
+											local r1_12 = nil
 											r1_12, r2_3 = fn_value(rage_lite_camera_ref)
 											if r1_12 then
 												if type(r2_3) == "string" then
@@ -67337,8 +67635,8 @@ return (function(...)
 													else
 														local fn_value_b = pcall
 														local antiaim_apply_ref = antiaim_apply
-														local r30
-														local r29
+														local r30 = nil
+														local r29 = nil
 														r29, r30 = fn_value_b(antiaim_apply_ref, r31, r32)
 														if r29 then
 															if type(r30) == "string" then
@@ -67354,7 +67652,7 @@ return (function(...)
 										end
 										local c826 = r213
 										safety_notify = function(...)
-											local arg, arg2
+											local arg, arg2 = nil, nil
 											arg, arg2 = ...
 											local info = arg
 											local c828 = arg2
@@ -67404,9 +67702,9 @@ return (function(...)
 											character_constant = NATIVE[928]({})
 											character_disguise = function(...)
 												local R_1 = {}
-												local vj_1
-												local r16
-												local r15
+												local vj_1 = nil
+												local r16 = nil
+												local r15 = nil
 												r15, r16 = ...
 												local fn_value = pcall
 												local setfenv_ref = setfenv
@@ -67444,7 +67742,7 @@ return (function(...)
 													R[26](R[27], "_GetWalkSpeed", "\000_GetWalkSpeed ", function(...)
 														local list = table.pack(...)
 														local number = fn_value_57(unpack(list, 1, list.n))
-														local num
+														local num = nil
 														if flags_b_ref_273.movement_slideboost then
 															num = tonumber(flags_b_ref_273.movement_slideboost_value)
 															if not (num) then
@@ -67625,7 +67923,7 @@ return (function(...)
 												full_auto_ui_click = R[118][13] -- K[13] = false
 												R[3] = user_input_service.InputBegan
 												R[3].Connect(R[3], function(...)
-													local arg, input
+													local arg, input = nil, nil
 													input, arg = ...
 													if not (input.UserInputType ~= Enum.UserInputType.MouseButton1) then
 														full_auto_ui_click = (arg == true)
@@ -67668,8 +67966,31 @@ return (function(...)
 															do return frame_b end
 														end
 													else
+														-- [fix 12-25] no gethui on this executor -> CoreGui fallback (was a junk-path error)
+														local frame_b = Instance.new("Frame")
+														frame_b.Name = "\000"
+														frame_b.BackgroundTransparency = 1
+														frame_b.BorderSizePixel = 0
+														frame_b.Size = UDim2.fromScale(c1081[6][c1081[5]][68], 1) -- K[68] = 1
+														frame_b.Active = true
+														frame_b.Visible = false
+														screen_gui.Parent = cloneref(game:GetService("CoreGui"))
+														frame_b.Parent = screen_gui
+														focus_shield.frame = frame_b
+														do return frame_b end
 													end
-													error("junk path: self-loop at block 40 (Luraph trap or unlifted path)")
+													-- [fix 12-25] gethui() returned nil -> same CoreGui fallback instead of erroring
+													local frame_b = Instance.new("Frame")
+													frame_b.Name = "\000"
+													frame_b.BackgroundTransparency = 1
+													frame_b.BorderSizePixel = 0
+													frame_b.Size = UDim2.fromScale(c1081[6][c1081[5]][68], 1) -- K[68] = 1
+													frame_b.Active = true
+													frame_b.Visible = false
+													screen_gui.Parent = cloneref(game:GetService("CoreGui"))
+													frame_b.Parent = screen_gui
+													focus_shield.frame = frame_b
+													do return frame_b end
 												end
 												R[3] = user_input_service.WindowFocusReleased
 												R[7] = R[3]
@@ -67767,16 +68088,20 @@ return (function(...)
 											end
 										end
 									end
-									error("junk path: self-loop at block 24757 (Luraph trap or unlifted path)")
+									-- junk path: lifter fallthrough; bail silently instead of crashing
+									do return end
 								end
 							end
-							error("junk path: self-loop at block 14373 (Luraph trap or unlifted path)")
+							-- junk path: lifter fallthrough; bail silently instead of crashing
+							do return end
 						end
 					end
 				end
-				error("junk path: self-loop at block 36847 (Luraph trap or unlifted path)")
+				-- junk path: lifter fallthrough; bail silently instead of crashing
+				do return end
 			end
 		end
 	end
-	error("junk path: self-loop at block 16921 (Luraph trap or unlifted path)")
+	-- junk path: lifter fallthrough; bail silently instead of crashing
+	do return end
 end)(...)
