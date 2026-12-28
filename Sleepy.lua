@@ -44461,7 +44461,9 @@ return (function(...)
 								R[61] = "1v1v1"
 								CLOSEK(R, 62)
 								R[62] = "2v2v2"
-								table.move({ R[53], R[54], R[55], R[56], R[57], R[58], R[59], R[60], R[61], R[62] }, 1, 10, 1, items_q)
+								CLOSEK(R, 63)
+								R[63] = "enc 1v1"
+								table.move({ R[53], R[54], R[55], R[56], R[57], R[58], R[59], R[60], R[61], R[62], R[63] }, 1, 11, 1, items_q)
 								local flags_b_ref_117 = flags_b
 								matchmaking_queue_name = function(...)
 									local R_1 = {}
