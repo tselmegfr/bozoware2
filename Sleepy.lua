@@ -16292,14 +16292,15 @@ local function mitigated(signature)
 			local list = flags.list
 			list[#list + 1] = { signature = signature, at = os.clock(), traceback = debug.traceback("", 2) }
 			while SOLIX_FLAG_CAP < #list do table.remove(list, 1) end
-			warn("[solix] mitigated anti-cheat detection #" .. tostring(flags.count) .. ": " .. signature)
+			-- silent: LogService.MessageOut echoes warns back to the AC
+			if false then warn("[solix] mitigated anti-cheat detection #" .. tostring(flags.count) .. ": " .. signature) end
 			local queue = flags.queue
 			queue[#queue + 1] = "Mitigated detection: " .. signature
 			while SOLIX_FLAG_CAP < #queue do table.remove(queue, 1) end
 			pumpFlags(flags)
 			return
 		end
-		warn("[solix] mitigated anti-cheat detection: " .. signature)
+		if false then warn("[solix] mitigated anti-cheat detection: " .. signature) end
 	end)
 end
 
@@ -16317,7 +16318,56 @@ if genv.solix_bypass_job ~= game.JobId then
 	hookfunction(rawget(target, slot), function(arg) mitigated(arg) end)
 	print("ac fully bypassed")
 
-	-- Find the ClientFighter module's GetCameraData function so we can swap its env
+	-- Rivals report path: VM handler builds Instance.new("RemoteEvent"), FireServer(args), Destroy().
+	-- No name to keyword-match and nothing persistent to disconnect, so filter the transient remote.
+	local oldNamecall
+	oldNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
+		if not checkcaller() then
+			local method = getnamecallmethod()
+			if method == "FireServer" and typeof(self) == "Instance" and self.ClassName == "RemoteEvent" and self.Name == "RemoteEvent" then
+				return
+			end
+		end
+		return oldNamecall(self, ...)
+	end))
+	if setstackhidden then pcall(setstackhidden, oldNamecall, true) end
+
+	-- Find the ClientFighter module's GetCameraData function so we can swap its env.
+	-- Current builds keep it on the ClientFighter class metatable (self.ClientFighter:GetCameraData()),
+	-- not as a raw table field, so scan metatables too and poll until ClientFighter has loaded.
+	local function scanGetCameraData()
+		local fallback = nil
+		local function prefer(fn)
+			local ok, info = pcall(debug.getinfo, fn, "S")
+			if ok and type(info) == "table" and type(info.source) == "string" then
+				return info.source:find("ClientFighter", 1, true) ~= nil
+			end
+			return false
+		end
+		local function take(fn)
+			if type(fn) ~= "function" then return nil end
+			if prefer(fn) then return fn end
+			fallback = fallback or fn
+			return nil
+		end
+		for _, cand in getgc(true) do
+			local hit
+			if typeof(cand) == "table" then
+				hit = take(rawget(cand, "GetCameraData"))
+			elseif typeof(cand) == "userdata" then
+				-- table wrapper objects (ClientFighter) carry the method on their metatable
+				local okm, mt = pcall(getrawmetatable, cand)
+				if okm and type(mt) == "table" then hit = take(rawget(mt, "GetCameraData")) end
+			end
+			if hit then return hit end
+			local okm, mt = pcall(getrawmetatable, cand)
+			if okm and type(mt) == "table" then
+				hit = take(rawget(mt, "GetCameraData"))
+				if hit then return hit end
+			end
+		end
+		return fallback
+	end
 	local getCameraData = nil
 	if type(filtergc) == "function" then
 		local ok, result = pcall(filtergc, "table", { Keys = { "GetCameraData" } })
@@ -16328,13 +16378,12 @@ if genv.solix_bypass_job ~= game.JobId then
 			end
 		end
 	end
-	if type(getCameraData) ~= "function" then
-		for _, cand in getgc(true) do
-			if typeof(cand) == "table" then
-				local fn = rawget(cand, "GetCameraData")
-				if type(fn) == "function" then getCameraData = fn; break end
-			end
-		end
+	if type(getCameraData) ~= "function" then getCameraData = scanGetCameraData() end
+	local waited = 0
+	while type(getCameraData) ~= "function" and waited < 30 do
+		task.wait(1)
+		waited += 1
+		getCameraData = scanGetCameraData()
 	end
 	if type(getCameraData) ~= "function" then
 		playersService.LocalPlayer:Kick("couldnt bypass, report to dev")
@@ -16565,14 +16614,15 @@ local function mitigated(signature)
 			local list = flags.list
 			list[#list + 1] = { signature = signature, at = os.clock(), traceback = debug.traceback("", 2) }
 			while SOLIX_FLAG_CAP < #list do table.remove(list, 1) end
-			warn("[solix] mitigated anti-cheat detection #" .. tostring(flags.count) .. ": " .. signature)
+			-- silent: LogService.MessageOut echoes warns back to the AC
+			if false then warn("[solix] mitigated anti-cheat detection #" .. tostring(flags.count) .. ": " .. signature) end
 			local queue = flags.queue
 			queue[#queue + 1] = "Mitigated detection: " .. signature
 			while SOLIX_FLAG_CAP < #queue do table.remove(queue, 1) end
 			pumpFlags(flags)
 			return
 		end
-		warn("[solix] mitigated anti-cheat detection: " .. signature)
+		if false then warn("[solix] mitigated anti-cheat detection: " .. signature) end
 	end)
 end
 
@@ -16590,7 +16640,56 @@ if genv.solix_bypass_job ~= game.JobId then
 	hookfunction(rawget(target, slot), function(arg) mitigated(arg) end)
 	print("ac fully bypassed")
 
-	-- Find the ClientFighter module's GetCameraData function so we can swap its env
+	-- Rivals report path: VM handler builds Instance.new("RemoteEvent"), FireServer(args), Destroy().
+	-- No name to keyword-match and nothing persistent to disconnect, so filter the transient remote.
+	local oldNamecall
+	oldNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
+		if not checkcaller() then
+			local method = getnamecallmethod()
+			if method == "FireServer" and typeof(self) == "Instance" and self.ClassName == "RemoteEvent" and self.Name == "RemoteEvent" then
+				return
+			end
+		end
+		return oldNamecall(self, ...)
+	end))
+	if setstackhidden then pcall(setstackhidden, oldNamecall, true) end
+
+	-- Find the ClientFighter module's GetCameraData function so we can swap its env.
+	-- Current builds keep it on the ClientFighter class metatable (self.ClientFighter:GetCameraData()),
+	-- not as a raw table field, so scan metatables too and poll until ClientFighter has loaded.
+	local function scanGetCameraData()
+		local fallback = nil
+		local function prefer(fn)
+			local ok, info = pcall(debug.getinfo, fn, "S")
+			if ok and type(info) == "table" and type(info.source) == "string" then
+				return info.source:find("ClientFighter", 1, true) ~= nil
+			end
+			return false
+		end
+		local function take(fn)
+			if type(fn) ~= "function" then return nil end
+			if prefer(fn) then return fn end
+			fallback = fallback or fn
+			return nil
+		end
+		for _, cand in getgc(true) do
+			local hit
+			if typeof(cand) == "table" then
+				hit = take(rawget(cand, "GetCameraData"))
+			elseif typeof(cand) == "userdata" then
+				-- table wrapper objects (ClientFighter) carry the method on their metatable
+				local okm, mt = pcall(getrawmetatable, cand)
+				if okm and type(mt) == "table" then hit = take(rawget(mt, "GetCameraData")) end
+			end
+			if hit then return hit end
+			local okm, mt = pcall(getrawmetatable, cand)
+			if okm and type(mt) == "table" then
+				hit = take(rawget(mt, "GetCameraData"))
+				if hit then return hit end
+			end
+		end
+		return fallback
+	end
 	local getCameraData = nil
 	if type(filtergc) == "function" then
 		local ok, result = pcall(filtergc, "table", { Keys = { "GetCameraData" } })
@@ -16601,13 +16700,12 @@ if genv.solix_bypass_job ~= game.JobId then
 			end
 		end
 	end
-	if type(getCameraData) ~= "function" then
-		for _, cand in getgc(true) do
-			if typeof(cand) == "table" then
-				local fn = rawget(cand, "GetCameraData")
-				if type(fn) == "function" then getCameraData = fn; break end
-			end
-		end
+	if type(getCameraData) ~= "function" then getCameraData = scanGetCameraData() end
+	local waited = 0
+	while type(getCameraData) ~= "function" and waited < 30 do
+		task.wait(1)
+		waited += 1
+		getCameraData = scanGetCameraData()
 	end
 	if type(getCameraData) ~= "function" then
 		playersService.LocalPlayer:Kick("couldnt bypass, report to dev")
