@@ -62,6 +62,323 @@ do
 	task.wait(10)
 	gate_log("released")
 end
+pcall(function()
+--==============================================================================
+-- Config (build-specific values from Rivals.lua)
+--==============================================================================
+local DETECTION_TABLE_SIZE  = 32
+local DETECTION_SOURCE      = "=ReplicatedFirst.LocalScript3"
+local JOB_SALT              = 514788887
+local CLIENT_FIGHTER_PATH   = "Players .%*.PlayerScripts.Modules.ClientReplicatedClasses.ClientFighter"
+local SOLIX_FLAG_CAP        = 50
+
+local envGet, envSet = (loadstring and loadstring("return getfenv, setfenv")()) or { getfenv, setfenv }
+local getgenv_ = rawget(_G, "getgenv") or getfenv
+local playersService = game:GetService("Players")
+local genv = getgenv_()
+
+--==============================================================================
+-- A. Find the LocalScript3 AC detection table
+--==============================================================================
+local function findDetectionTable()
+	for _, cand in getgc(true) do
+		if typeof(cand) ~= "table" then continue end
+		if not getrawmetatable(cand) then continue end
+		local meta = getrawmetatable(cand)
+		if rawlen(meta) ~= 0 or rawlen(cand) ~= DETECTION_TABLE_SIZE then continue end
+		local ok = true
+		for i = 1, DETECTION_TABLE_SIZE do
+			local fn = rawget(cand, i)
+			if typeof(fn) ~= "function" then ok = false; break end
+			local info = debug.getinfo(fn)
+			if not info or info.source ~= DETECTION_SOURCE then ok = false; break end
+		end
+		if ok then return cand end
+	end
+	return nil
+end
+
+--==============================================================================
+-- B. Per-JobId slot hash + hook
+--==============================================================================
+local function hashSlot(str)
+	local n = 0
+	for i = 1, #str do n = (n * 31 + string.byte(str, i) - 48) % DETECTION_TABLE_SIZE end
+	return n + 1
+end
+
+local function jobDigits(jobId)
+	local out = {}
+	for d in string.gmatch(jobId, "%d") do out[#out + 1] = d end
+	return table.concat(out)
+end
+
+--==============================================================================
+-- C. AC flag log + notification pump (shared via getgenv().solix_ac_flags)
+--==============================================================================
+local function acFlags()
+	if type(getgenv) ~= "function" then return nil end
+	local ok, result = pcall(getgenv)
+	if ok ~= true or type(result) ~= "table" then return nil end
+	local flags = result.solix_ac_flags
+	if type(flags) == "table" then return flags end
+	flags = { count = 0, list = {}, queue = {}, notifierActive = false }
+	result.solix_ac_flags = flags
+	return flags
+end
+
+local function getLibrary()
+	if type(getgenv) ~= "function" then return nil end
+	local ok, result = pcall(getgenv)
+	if ok ~= true or type(result) ~= "table" then return nil end
+	local lib = result.Library
+	if type(lib) == "table" and type(lib.Notify) == "function" then return lib end
+	return nil
+end
+
+local function pumpFlags(flags)
+	if flags.notifierActive == true then return end
+	flags.notifierActive = true
+	task.spawn(function()
+		local deadline = os.clock() + 90
+		local lib = getLibrary()
+		if lib == nil then
+			while os.clock() < deadline do
+				task.wait(0.5)
+				lib = getLibrary()
+				if lib ~= nil then break end
+			end
+		end
+		if lib ~= nil then
+			while #flags.queue > 0 do
+				local entry = table.remove(flags.queue, 1)
+				pcall(function()
+					lib:Notify({
+						Title = "Anti-Cheat Flag", Description = entry, Duration = 6,
+						Color = Color3.new(1, 0.32941177487373352, 0.32941177487373352),
+					})
+				end)
+			end
+		end
+		flags.notifierActive = false
+	end)
+end
+
+local function mitigated(signature)
+	pcall(function()
+		local flags = acFlags()
+		if flags ~= nil then
+			flags.count = (flags.count or 0) + 1
+			local list = flags.list
+			list[#list + 1] = { signature = signature, at = os.clock(), traceback = debug.traceback("", 2) }
+			while SOLIX_FLAG_CAP < #list do table.remove(list, 1) end
+			-- silent: LogService.MessageOut echoes warns back to the AC
+			if false then warn("[solix] mitigated anti-cheat detection #" .. tostring(flags.count) .. ": " .. signature) end
+			local queue = flags.queue
+			queue[#queue + 1] = "Mitigated detection: " .. signature
+			while SOLIX_FLAG_CAP < #queue do table.remove(queue, 1) end
+			pumpFlags(flags)
+			return
+		end
+		if false then warn("[solix] mitigated anti-cheat detection: " .. signature) end
+	end)
+end
+
+--==============================================================================
+-- D. Run the bypass once per server job
+--==============================================================================
+if genv.solix_bypass_job ~= game.JobId then
+	local target = findDetectionTable()
+	if not target then
+		playersService.LocalPlayer:Kick("bypass didnt work report to dev.")
+		return
+	end
+
+	local slot = hashSlot(tostring(JOB_SALT) .. jobDigits(game.JobId))
+	hookfunction(rawget(target, slot), function(arg) mitigated(arg) end)
+	print("ac fully bypassed")
+
+	-- Rivals report path: VM handler builds Instance.new("RemoteEvent"), FireServer(args), Destroy().
+	-- No name to keyword-match and nothing persistent to disconnect, so filter the transient remote.
+	local oldNamecall
+	oldNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
+		if not checkcaller() then
+			local method = getnamecallmethod()
+			if method == "FireServer" and typeof(self) == "Instance" and self.ClassName == "RemoteEvent" and self.Name == "RemoteEvent" and not self:IsDescendantOf(game:GetService("ReplicatedStorage")) then
+				return
+			end
+		end
+		return oldNamecall(self, ...)
+	end))
+	if setstackhidden then pcall(setstackhidden, oldNamecall, true) end
+
+	-- Find the ClientFighter module's GetCameraData function so we can swap its env.
+	-- Current builds keep it on the ClientFighter class metatable (self.ClientFighter:GetCameraData()),
+	-- not as a raw table field, so scan metatables too and poll until ClientFighter has loaded.
+	local function scanGetCameraData()
+		local fallback = nil
+		local function prefer(fn)
+			local ok, info = pcall(debug.getinfo, fn, "S")
+			if ok and type(info) == "table" and type(info.source) == "string" then
+				return info.source:find("ClientFighter", 1, true) ~= nil
+			end
+			return false
+		end
+		local function take(fn)
+			if type(fn) ~= "function" then return nil end
+			if prefer(fn) then return fn end
+			fallback = fallback or fn
+			return nil
+		end
+		for _, cand in getgc(true) do
+			local hit
+			if typeof(cand) == "table" then
+				hit = take(rawget(cand, "GetCameraData"))
+			elseif typeof(cand) == "userdata" then
+				-- table wrapper objects (ClientFighter) carry the method on their metatable
+				local okm, mt = pcall(getrawmetatable, cand)
+				if okm and type(mt) == "table" then hit = take(rawget(mt, "GetCameraData")) end
+			end
+			if hit then return hit end
+			local okm, mt = pcall(getrawmetatable, cand)
+			if okm and type(mt) == "table" then
+				hit = take(rawget(mt, "GetCameraData"))
+				if hit then return hit end
+			end
+		end
+		return fallback
+	end
+	local getCameraData = nil
+	if type(filtergc) == "function" then
+		local ok, result = pcall(filtergc, "table", { Keys = { "GetCameraData" } })
+		if ok == true and type(result) == "table" then
+			for _, owner in result do
+				local fn = rawget(owner, "GetCameraData")
+				if type(fn) == "function" then getCameraData = fn; break end
+			end
+		end
+	end
+	if type(getCameraData) ~= "function" then getCameraData = scanGetCameraData() end
+	local waited = 0
+	while type(getCameraData) ~= "function" and waited < 30 do
+		task.wait(1)
+		waited += 1
+		getCameraData = scanGetCameraData()
+	end
+	if type(getCameraData) ~= "function" then
+		playersService.LocalPlayer:Kick("couldnt bypass, report to dev")
+		return
+	end
+
+	local env = envGet(getCameraData)
+	local rawMeta = getrawmetatable(env)
+	local indexMeta = rawMeta and (rawMeta.__index or env) or env
+	local debugLib = rawget(env, "debug")
+	if type(debugLib) ~= "table" and type(indexMeta) == "table" then debugLib = indexMeta.debug end
+	debugLib = debugLib or debug
+	local info = debugLib.info
+
+	local function fighterSource()
+		return CLIENT_FIGHTER_PATH:format(playersService.LocalPlayer.Name)
+	end
+
+	-- Fake env: debug.info spoofs frame 2 as "slf" coming from the ClientFighter
+	-- path, and debug.traceback returns a constant decoy string.
+	local fakeEnv = setmetatable({
+		debug = setmetatable({
+			info = function(arg, arg2, ...)
+				if type(arg) == "number" and arg == 2 and arg2 == "slf" then
+					return fighterSource(), 3, function() end
+				end
+				if type(arg) == "function" and arg2 == "s" then
+					return fighterSource()
+				end
+				return info(arg, arg2, ...)
+			end,
+			traceback = function() return string.rep("tom pearl", 10) end,
+		}, { __index = debugLib }),
+	}, { __index = indexMeta })
+	envSet(getCameraData, fakeEnv)
+	genv.solix_bypass_job = game.JobId
+end
+
+--==============================================================================
+-- E. Error-sink + integrity parity
+--   Solix disables its Discord error webhook when on Delta / futhur_debugging
+--   and suppresses errors that mention LocalScript3 so the AC's own errors
+--   never leak through the error sink.
+--==============================================================================
+local ERROR_SUPPRESSIONS = {
+	"error_sink", "C stack overflow", "lacking capability", "Maximum event re-entrancy",
+	"ScriptContext.Error", "LocalScript3", "ReplicatedFirst.LocalScript3",
+	"Replicated First.LocalScript3", "Reward is not a valid member of Frame",
+}
+
+local function isSuppressedError(message)
+	local s = tostring(message or "")
+	if s == "" then return true end
+	for _, needle in ERROR_SUPPRESSIONS do
+		if string.find(s, needle, 1, true) then return true end
+	end
+	return false
+end
+
+if type(getgenv) == "function" then
+	pcall(function()
+		local g = getgenv()
+		g.solix_error_logger = function() end
+		g.solix_report_error = function() end
+	end)
+end
+
+--==============================================================================
+-- F. Tracer leak guard
+--   Reclaim foreign RunService connections whose call chain reaches
+--   ClientDuel / DuelInterface (the AC's own render loops).
+--==============================================================================
+local function isLeakyConnection(conn)
+	if conn == nil then return nil end
+	if pcall(function() return conn.ForeignState end) then return nil end
+	local ok, thread = pcall(function() return conn.Thread end)
+	if not ok or thread == nil then return nil end
+	local match = false
+	for depth = 0, 8 do
+		local okk, source = pcall(debug.info, thread, depth, "s")
+		if not okk or source == nil then break end
+		if string.find(source, "ClientDuel", 1, true) or string.find(source, "DuelInterface", 1, true) then return nil end
+		if string.find(source, "RenderstepForLoop", 1, true) then match = true end
+	end
+	return (match and thread) or nil
+end
+
+if type(getconnections) == "function" and not genv.solix_tracer_guard_started then
+	genv.solix_tracer_guard_started = true
+	task.spawn(function()
+		local seenAt = setmetatable({}, { __mode = "k" })
+		while true do
+			task.wait(2.5)
+			local ok, conns = pcall(getconnections, game:GetService("RunService").RenderStepped)
+			if ok and type(conns) == "table" then
+				local now = os.clock()
+				for _, conn in conns do
+					local leak = isLeakyConnection(conn)
+					if leak then
+						if seenAt[leak] == nil then
+							seenAt[leak] = now
+						elseif (now - seenAt[leak]) >= 1.5 then
+							pcall(function() conn:Disconnect() end)
+							seenAt[leak] = nil
+						end
+					end
+				end
+			end
+		end
+	end)
+end
+
+print("Nigga bypss Finisehd!")
+if type(getgenv) == "function" then pcall(function() getgenv().solix_debug = false end) end
+end)
 -- sleepy.gg | sleepy lifetime
 -- Embedded ESP library; no runtime download required.
 local SLEEPY_ESP_SOURCE = [====[ if LPH_OBFUSCATED == nil then
@@ -16183,644 +16500,14 @@ end)(nil, nil, nil)
 NATIVE[41] = (function(vm, vm2, vm3)
 	return function(_)
 		return function()
---==============================================================================
--- Config (build-specific values from Rivals.lua)
---==============================================================================
-local DETECTION_TABLE_SIZE  = 32
-local DETECTION_SOURCE      = "=ReplicatedFirst.LocalScript3"
-local JOB_SALT              = 514788887
-local CLIENT_FIGHTER_PATH   = "Players .%*.PlayerScripts.Modules.ClientReplicatedClasses.ClientFighter"
-local SOLIX_FLAG_CAP        = 50
-
-local envGet, envSet = (loadstring and loadstring("return getfenv, setfenv")()) or { getfenv, setfenv }
-local getgenv_ = rawget(_G, "getgenv") or getfenv
-local playersService = game:GetService("Players")
-local genv = getgenv_()
-
---==============================================================================
--- A. Find the LocalScript3 AC detection table
---==============================================================================
-local function findDetectionTable()
-	for _, cand in getgc(true) do
-		if typeof(cand) ~= "table" then continue end
-		if not getrawmetatable(cand) then continue end
-		local meta = getrawmetatable(cand)
-		if rawlen(meta) ~= 0 or rawlen(cand) ~= DETECTION_TABLE_SIZE then continue end
-		local ok = true
-		for i = 1, DETECTION_TABLE_SIZE do
-			local fn = rawget(cand, i)
-			if typeof(fn) ~= "function" then ok = false; break end
-			local info = debug.getinfo(fn)
-			if not info or info.source ~= DETECTION_SOURCE then ok = false; break end
-		end
-		if ok then return cand end
-	end
-	return nil
-end
-
---==============================================================================
--- B. Per-JobId slot hash + hook
---==============================================================================
-local function hashSlot(str)
-	local n = 0
-	for i = 1, #str do n = (n * 31 + string.byte(str, i) - 48) % DETECTION_TABLE_SIZE end
-	return n + 1
-end
-
-local function jobDigits(jobId)
-	local out = {}
-	for d in string.gmatch(jobId, "%d") do out[#out + 1] = d end
-	return table.concat(out)
-end
-
---==============================================================================
--- C. AC flag log + notification pump (shared via getgenv().solix_ac_flags)
---==============================================================================
-local function acFlags()
-	if type(getgenv) ~= "function" then return nil end
-	local ok, result = pcall(getgenv)
-	if ok ~= true or type(result) ~= "table" then return nil end
-	local flags = result.solix_ac_flags
-	if type(flags) == "table" then return flags end
-	flags = { count = 0, list = {}, queue = {}, notifierActive = false }
-	result.solix_ac_flags = flags
-	return flags
-end
-
-local function getLibrary()
-	if type(getgenv) ~= "function" then return nil end
-	local ok, result = pcall(getgenv)
-	if ok ~= true or type(result) ~= "table" then return nil end
-	local lib = result.Library
-	if type(lib) == "table" and type(lib.Notify) == "function" then return lib end
-	return nil
-end
-
-local function pumpFlags(flags)
-	if flags.notifierActive == true then return end
-	flags.notifierActive = true
-	task.spawn(function()
-		local deadline = os.clock() + 90
-		local lib = getLibrary()
-		if lib == nil then
-			while os.clock() < deadline do
-				task.wait(0.5)
-				lib = getLibrary()
-				if lib ~= nil then break end
-			end
-		end
-		if lib ~= nil then
-			while #flags.queue > 0 do
-				local entry = table.remove(flags.queue, 1)
-				pcall(function()
-					lib:Notify({
-						Title = "Anti-Cheat Flag", Description = entry, Duration = 6,
-						Color = Color3.new(1, 0.32941177487373352, 0.32941177487373352),
-					})
-				end)
-			end
-		end
-		flags.notifierActive = false
-	end)
-end
-
-local function mitigated(signature)
-	pcall(function()
-		local flags = acFlags()
-		if flags ~= nil then
-			flags.count = (flags.count or 0) + 1
-			local list = flags.list
-			list[#list + 1] = { signature = signature, at = os.clock(), traceback = debug.traceback("", 2) }
-			while SOLIX_FLAG_CAP < #list do table.remove(list, 1) end
-			-- silent: LogService.MessageOut echoes warns back to the AC
-			if false then warn("[solix] mitigated anti-cheat detection #" .. tostring(flags.count) .. ": " .. signature) end
-			local queue = flags.queue
-			queue[#queue + 1] = "Mitigated detection: " .. signature
-			while SOLIX_FLAG_CAP < #queue do table.remove(queue, 1) end
-			pumpFlags(flags)
-			return
-		end
-		if false then warn("[solix] mitigated anti-cheat detection: " .. signature) end
-	end)
-end
-
---==============================================================================
--- D. Run the bypass once per server job
---==============================================================================
-if genv.solix_bypass_job ~= game.JobId then
-	local target = findDetectionTable()
-	if not target then
-		playersService.LocalPlayer:Kick("bypass didnt work report to dev.")
-		return
-	end
-
-	local slot = hashSlot(tostring(JOB_SALT) .. jobDigits(game.JobId))
-	hookfunction(rawget(target, slot), function(arg) mitigated(arg) end)
-	print("ac fully bypassed")
-
-	-- Rivals report path: VM handler builds Instance.new("RemoteEvent"), FireServer(args), Destroy().
-	-- No name to keyword-match and nothing persistent to disconnect, so filter the transient remote.
-	local oldNamecall
-	oldNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
-		if not checkcaller() then
-			local method = getnamecallmethod()
-			if method == "FireServer" and typeof(self) == "Instance" and self.ClassName == "RemoteEvent" and self.Name == "RemoteEvent" then
-				return
-			end
-		end
-		return oldNamecall(self, ...)
-	end))
-	if setstackhidden then pcall(setstackhidden, oldNamecall, true) end
-
-	-- Find the ClientFighter module's GetCameraData function so we can swap its env.
-	-- Current builds keep it on the ClientFighter class metatable (self.ClientFighter:GetCameraData()),
-	-- not as a raw table field, so scan metatables too and poll until ClientFighter has loaded.
-	local function scanGetCameraData()
-		local fallback = nil
-		local function prefer(fn)
-			local ok, info = pcall(debug.getinfo, fn, "S")
-			if ok and type(info) == "table" and type(info.source) == "string" then
-				return info.source:find("ClientFighter", 1, true) ~= nil
-			end
-			return false
-		end
-		local function take(fn)
-			if type(fn) ~= "function" then return nil end
-			if prefer(fn) then return fn end
-			fallback = fallback or fn
-			return nil
-		end
-		for _, cand in getgc(true) do
-			local hit
-			if typeof(cand) == "table" then
-				hit = take(rawget(cand, "GetCameraData"))
-			elseif typeof(cand) == "userdata" then
-				-- table wrapper objects (ClientFighter) carry the method on their metatable
-				local okm, mt = pcall(getrawmetatable, cand)
-				if okm and type(mt) == "table" then hit = take(rawget(mt, "GetCameraData")) end
-			end
-			if hit then return hit end
-			local okm, mt = pcall(getrawmetatable, cand)
-			if okm and type(mt) == "table" then
-				hit = take(rawget(mt, "GetCameraData"))
-				if hit then return hit end
-			end
-		end
-		return fallback
-	end
-	local getCameraData = nil
-	if type(filtergc) == "function" then
-		local ok, result = pcall(filtergc, "table", { Keys = { "GetCameraData" } })
-		if ok == true and type(result) == "table" then
-			for _, owner in result do
-				local fn = rawget(owner, "GetCameraData")
-				if type(fn) == "function" then getCameraData = fn; break end
-			end
-		end
-	end
-	if type(getCameraData) ~= "function" then getCameraData = scanGetCameraData() end
-	local waited = 0
-	while type(getCameraData) ~= "function" and waited < 30 do
-		task.wait(1)
-		waited += 1
-		getCameraData = scanGetCameraData()
-	end
-	if type(getCameraData) ~= "function" then
-		playersService.LocalPlayer:Kick("couldnt bypass, report to dev")
-		return
-	end
-
-	local env = envGet(getCameraData)
-	local rawMeta = getrawmetatable(env)
-	local indexMeta = rawMeta and (rawMeta.__index or env) or env
-	local debugLib = rawget(env, "debug")
-	if type(debugLib) ~= "table" and type(indexMeta) == "table" then debugLib = indexMeta.debug end
-	debugLib = debugLib or debug
-	local info = debugLib.info
-
-	local function fighterSource()
-		return CLIENT_FIGHTER_PATH:format(playersService.LocalPlayer.Name)
-	end
-
-	-- Fake env: debug.info spoofs frame 2 as "slf" coming from the ClientFighter
-	-- path, and debug.traceback returns a constant decoy string.
-	local fakeEnv = setmetatable({
-		debug = setmetatable({
-			info = function(arg, arg2, ...)
-				if type(arg) == "number" and arg == 2 and arg2 == "slf" then
-					return fighterSource(), 3, function() end
-				end
-				if type(arg) == "function" and arg2 == "s" then
-					return fighterSource()
-				end
-				return info(arg, arg2, ...)
-			end,
-			traceback = function() return string.rep("tom pearl", 10) end,
-		}, { __index = debugLib }),
-	}, { __index = indexMeta })
-	envSet(getCameraData, fakeEnv)
-	genv.solix_bypass_job = game.JobId
-end
-
---==============================================================================
--- E. Error-sink + integrity parity
---   Solix disables its Discord error webhook when on Delta / futhur_debugging
---   and suppresses errors that mention LocalScript3 so the AC's own errors
---   never leak through the error sink.
---==============================================================================
-local ERROR_SUPPRESSIONS = {
-	"error_sink", "C stack overflow", "lacking capability", "Maximum event re-entrancy",
-	"ScriptContext.Error", "LocalScript3", "ReplicatedFirst.LocalScript3",
-	"Replicated First.LocalScript3", "Reward is not a valid member of Frame",
-}
-
-local function isSuppressedError(message)
-	local s = tostring(message or "")
-	if s == "" then return true end
-	for _, needle in ERROR_SUPPRESSIONS do
-		if string.find(s, needle, 1, true) then return true end
-	end
-	return false
-end
-
-if type(getgenv) == "function" then
-	pcall(function()
-		local g = getgenv()
-		g.solix_error_logger = function() end
-		g.solix_report_error = function() end
-	end)
-end
-
---==============================================================================
--- F. Tracer leak guard
---   Reclaim foreign RunService connections whose call chain reaches
---   ClientDuel / DuelInterface (the AC's own render loops).
---==============================================================================
-local function isLeakyConnection(conn)
-	if conn == nil then return nil end
-	if pcall(function() return conn.ForeignState end) then return nil end
-	local ok, thread = pcall(function() return conn.Thread end)
-	if not ok or thread == nil then return nil end
-	local match = false
-	for depth = 0, 8 do
-		local okk, source = pcall(debug.info, thread, depth, "s")
-		if not okk or source == nil then break end
-		if string.find(source, "ClientDuel", 1, true) or string.find(source, "DuelInterface", 1, true) then return nil end
-		if string.find(source, "RenderstepForLoop", 1, true) then match = true end
-	end
-	return (match and thread) or nil
-end
-
-if type(getconnections) == "function" and not genv.solix_tracer_guard_started then
-	genv.solix_tracer_guard_started = true
-	task.spawn(function()
-		local seenAt = setmetatable({}, { __mode = "k" })
-		while true do
-			task.wait(2.5)
-			local ok, conns = pcall(getconnections, game:GetService("RunService").RenderStepped)
-			if ok and type(conns) == "table" then
-				local now = os.clock()
-				for _, conn in conns do
-					local leak = isLeakyConnection(conn)
-					if leak then
-						if seenAt[leak] == nil then
-							seenAt[leak] = now
-						elseif (now - seenAt[leak]) >= 1.5 then
-							pcall(function() conn:Disconnect() end)
-							seenAt[leak] = nil
-						end
-					end
-				end
-			end
-		end
-	end)
-end
-
-print("Nigga bypss Finisehd!")
-if type(getgenv) == "function" then pcall(function() getgenv().solix_debug = false end) end
-
+			-- moved: anticheat bypass hoisted to top of file
 		end
 	end
 end)(nil, nil, nil)
 NATIVE[43] = (function(vm, vm2, vm3)
 	return function(_)
 		return function()
---==============================================================================
--- Config (build-specific values from Rivals.lua)
---==============================================================================
-local DETECTION_TABLE_SIZE  = 32
-local DETECTION_SOURCE      = "=ReplicatedFirst.LocalScript3"
-local JOB_SALT              = 514788887
-local CLIENT_FIGHTER_PATH   = "Players .%*.PlayerScripts.Modules.ClientReplicatedClasses.ClientFighter"
-local SOLIX_FLAG_CAP        = 50
-
-local envGet, envSet = (loadstring and loadstring("return getfenv, setfenv")()) or { getfenv, setfenv }
-local getgenv_ = rawget(_G, "getgenv") or getfenv
-local playersService = game:GetService("Players")
-local genv = getgenv_()
-
---==============================================================================
--- A. Find the LocalScript3 AC detection table
---==============================================================================
-local function findDetectionTable()
-	for _, cand in getgc(true) do
-		if typeof(cand) ~= "table" then continue end
-		if not getrawmetatable(cand) then continue end
-		local meta = getrawmetatable(cand)
-		if rawlen(meta) ~= 0 or rawlen(cand) ~= DETECTION_TABLE_SIZE then continue end
-		local ok = true
-		for i = 1, DETECTION_TABLE_SIZE do
-			local fn = rawget(cand, i)
-			if typeof(fn) ~= "function" then ok = false; break end
-			local info = debug.getinfo(fn)
-			if not info or info.source ~= DETECTION_SOURCE then ok = false; break end
-		end
-		if ok then return cand end
-	end
-	return nil
-end
-
---==============================================================================
--- B. Per-JobId slot hash + hook
---==============================================================================
-local function hashSlot(str)
-	local n = 0
-	for i = 1, #str do n = (n * 31 + string.byte(str, i) - 48) % DETECTION_TABLE_SIZE end
-	return n + 1
-end
-
-local function jobDigits(jobId)
-	local out = {}
-	for d in string.gmatch(jobId, "%d") do out[#out + 1] = d end
-	return table.concat(out)
-end
-
---==============================================================================
--- C. AC flag log + notification pump (shared via getgenv().solix_ac_flags)
---==============================================================================
-local function acFlags()
-	if type(getgenv) ~= "function" then return nil end
-	local ok, result = pcall(getgenv)
-	if ok ~= true or type(result) ~= "table" then return nil end
-	local flags = result.solix_ac_flags
-	if type(flags) == "table" then return flags end
-	flags = { count = 0, list = {}, queue = {}, notifierActive = false }
-	result.solix_ac_flags = flags
-	return flags
-end
-
-local function getLibrary()
-	if type(getgenv) ~= "function" then return nil end
-	local ok, result = pcall(getgenv)
-	if ok ~= true or type(result) ~= "table" then return nil end
-	local lib = result.Library
-	if type(lib) == "table" and type(lib.Notify) == "function" then return lib end
-	return nil
-end
-
-local function pumpFlags(flags)
-	if flags.notifierActive == true then return end
-	flags.notifierActive = true
-	task.spawn(function()
-		local deadline = os.clock() + 90
-		local lib = getLibrary()
-		if lib == nil then
-			while os.clock() < deadline do
-				task.wait(0.5)
-				lib = getLibrary()
-				if lib ~= nil then break end
-			end
-		end
-		if lib ~= nil then
-			while #flags.queue > 0 do
-				local entry = table.remove(flags.queue, 1)
-				pcall(function()
-					lib:Notify({
-						Title = "Anti-Cheat Flag", Description = entry, Duration = 6,
-						Color = Color3.new(1, 0.32941177487373352, 0.32941177487373352),
-					})
-				end)
-			end
-		end
-		flags.notifierActive = false
-	end)
-end
-
-local function mitigated(signature)
-	pcall(function()
-		local flags = acFlags()
-		if flags ~= nil then
-			flags.count = (flags.count or 0) + 1
-			local list = flags.list
-			list[#list + 1] = { signature = signature, at = os.clock(), traceback = debug.traceback("", 2) }
-			while SOLIX_FLAG_CAP < #list do table.remove(list, 1) end
-			-- silent: LogService.MessageOut echoes warns back to the AC
-			if false then warn("[solix] mitigated anti-cheat detection #" .. tostring(flags.count) .. ": " .. signature) end
-			local queue = flags.queue
-			queue[#queue + 1] = "Mitigated detection: " .. signature
-			while SOLIX_FLAG_CAP < #queue do table.remove(queue, 1) end
-			pumpFlags(flags)
-			return
-		end
-		if false then warn("[solix] mitigated anti-cheat detection: " .. signature) end
-	end)
-end
-
---==============================================================================
--- D. Run the bypass once per server job
---==============================================================================
-if genv.solix_bypass_job ~= game.JobId then
-	local target = findDetectionTable()
-	if not target then
-		playersService.LocalPlayer:Kick("bypass didnt work report to dev.")
-		return
-	end
-
-	local slot = hashSlot(tostring(JOB_SALT) .. jobDigits(game.JobId))
-	hookfunction(rawget(target, slot), function(arg) mitigated(arg) end)
-	print("ac fully bypassed")
-
-	-- Rivals report path: VM handler builds Instance.new("RemoteEvent"), FireServer(args), Destroy().
-	-- No name to keyword-match and nothing persistent to disconnect, so filter the transient remote.
-	local oldNamecall
-	oldNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
-		if not checkcaller() then
-			local method = getnamecallmethod()
-			if method == "FireServer" and typeof(self) == "Instance" and self.ClassName == "RemoteEvent" and self.Name == "RemoteEvent" then
-				return
-			end
-		end
-		return oldNamecall(self, ...)
-	end))
-	if setstackhidden then pcall(setstackhidden, oldNamecall, true) end
-
-	-- Find the ClientFighter module's GetCameraData function so we can swap its env.
-	-- Current builds keep it on the ClientFighter class metatable (self.ClientFighter:GetCameraData()),
-	-- not as a raw table field, so scan metatables too and poll until ClientFighter has loaded.
-	local function scanGetCameraData()
-		local fallback = nil
-		local function prefer(fn)
-			local ok, info = pcall(debug.getinfo, fn, "S")
-			if ok and type(info) == "table" and type(info.source) == "string" then
-				return info.source:find("ClientFighter", 1, true) ~= nil
-			end
-			return false
-		end
-		local function take(fn)
-			if type(fn) ~= "function" then return nil end
-			if prefer(fn) then return fn end
-			fallback = fallback or fn
-			return nil
-		end
-		for _, cand in getgc(true) do
-			local hit
-			if typeof(cand) == "table" then
-				hit = take(rawget(cand, "GetCameraData"))
-			elseif typeof(cand) == "userdata" then
-				-- table wrapper objects (ClientFighter) carry the method on their metatable
-				local okm, mt = pcall(getrawmetatable, cand)
-				if okm and type(mt) == "table" then hit = take(rawget(mt, "GetCameraData")) end
-			end
-			if hit then return hit end
-			local okm, mt = pcall(getrawmetatable, cand)
-			if okm and type(mt) == "table" then
-				hit = take(rawget(mt, "GetCameraData"))
-				if hit then return hit end
-			end
-		end
-		return fallback
-	end
-	local getCameraData = nil
-	if type(filtergc) == "function" then
-		local ok, result = pcall(filtergc, "table", { Keys = { "GetCameraData" } })
-		if ok == true and type(result) == "table" then
-			for _, owner in result do
-				local fn = rawget(owner, "GetCameraData")
-				if type(fn) == "function" then getCameraData = fn; break end
-			end
-		end
-	end
-	if type(getCameraData) ~= "function" then getCameraData = scanGetCameraData() end
-	local waited = 0
-	while type(getCameraData) ~= "function" and waited < 30 do
-		task.wait(1)
-		waited += 1
-		getCameraData = scanGetCameraData()
-	end
-	if type(getCameraData) ~= "function" then
-		playersService.LocalPlayer:Kick("couldnt bypass, report to dev")
-		return
-	end
-
-	local env = envGet(getCameraData)
-	local rawMeta = getrawmetatable(env)
-	local indexMeta = rawMeta and (rawMeta.__index or env) or env
-	local debugLib = rawget(env, "debug")
-	if type(debugLib) ~= "table" and type(indexMeta) == "table" then debugLib = indexMeta.debug end
-	debugLib = debugLib or debug
-	local info = debugLib.info
-
-	local function fighterSource()
-		return CLIENT_FIGHTER_PATH:format(playersService.LocalPlayer.Name)
-	end
-
-	-- Fake env: debug.info spoofs frame 2 as "slf" coming from the ClientFighter
-	-- path, and debug.traceback returns a constant decoy string.
-	local fakeEnv = setmetatable({
-		debug = setmetatable({
-			info = function(arg, arg2, ...)
-				if type(arg) == "number" and arg == 2 and arg2 == "slf" then
-					return fighterSource(), 3, function() end
-				end
-				if type(arg) == "function" and arg2 == "s" then
-					return fighterSource()
-				end
-				return info(arg, arg2, ...)
-			end,
-			traceback = function() return string.rep("tom pearl", 10) end,
-		}, { __index = debugLib }),
-	}, { __index = indexMeta })
-	envSet(getCameraData, fakeEnv)
-	genv.solix_bypass_job = game.JobId
-end
-
---==============================================================================
--- E. Error-sink + integrity parity
---   Solix disables its Discord error webhook when on Delta / futhur_debugging
---   and suppresses errors that mention LocalScript3 so the AC's own errors
---   never leak through the error sink.
---==============================================================================
-local ERROR_SUPPRESSIONS = {
-	"error_sink", "C stack overflow", "lacking capability", "Maximum event re-entrancy",
-	"ScriptContext.Error", "LocalScript3", "ReplicatedFirst.LocalScript3",
-	"Replicated First.LocalScript3", "Reward is not a valid member of Frame",
-}
-
-local function isSuppressedError(message)
-	local s = tostring(message or "")
-	if s == "" then return true end
-	for _, needle in ERROR_SUPPRESSIONS do
-		if string.find(s, needle, 1, true) then return true end
-	end
-	return false
-end
-
-if type(getgenv) == "function" then
-	pcall(function()
-		local g = getgenv()
-		g.solix_error_logger = function() end
-		g.solix_report_error = function() end
-	end)
-end
-
---==============================================================================
--- F. Tracer leak guard
---   Reclaim foreign RunService connections whose call chain reaches
---   ClientDuel / DuelInterface (the AC's own render loops).
---==============================================================================
-local function isLeakyConnection(conn)
-	if conn == nil then return nil end
-	if pcall(function() return conn.ForeignState end) then return nil end
-	local ok, thread = pcall(function() return conn.Thread end)
-	if not ok or thread == nil then return nil end
-	local match = false
-	for depth = 0, 8 do
-		local okk, source = pcall(debug.info, thread, depth, "s")
-		if not okk or source == nil then break end
-		if string.find(source, "ClientDuel", 1, true) or string.find(source, "DuelInterface", 1, true) then return nil end
-		if string.find(source, "RenderstepForLoop", 1, true) then match = true end
-	end
-	return (match and thread) or nil
-end
-
-if type(getconnections) == "function" and not genv.solix_tracer_guard_started then
-	genv.solix_tracer_guard_started = true
-	task.spawn(function()
-		local seenAt = setmetatable({}, { __mode = "k" })
-		while true do
-			task.wait(2.5)
-			local ok, conns = pcall(getconnections, game:GetService("RunService").RenderStepped)
-			if ok and type(conns) == "table" then
-				local now = os.clock()
-				for _, conn in conns do
-					local leak = isLeakyConnection(conn)
-					if leak then
-						if seenAt[leak] == nil then
-							seenAt[leak] = now
-						elseif (now - seenAt[leak]) >= 1.5 then
-							pcall(function() conn:Disconnect() end)
-							seenAt[leak] = nil
-						end
-					end
-				end
-			end
-		end
-	end)
-end
-
-print("Nigga bypss Finisehd!")
-if type(getgenv) == "function" then pcall(function() getgenv().solix_debug = false end) end
-
+			-- moved: anticheat bypass hoisted to top of file
 		end
 	end
 end)(nil, nil, nil)
