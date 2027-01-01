@@ -303,21 +303,6 @@ if genv.solix_bypass_job ~= game.JobId then
 		hookfunction(fn, function(arg) mitigated(arg) end)
 	end
 	print("ac fully bypassed")
-	-- Block FireServer/Kick on unnamed RemoteEvents not in ReplicatedStorage
-	-- (Rivals report path: VM handler builds Instance.new("RemoteEvent"), FireServer(args), Destroy())
-	local oldNamecall
-	oldNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
-		if not checkcaller() then
-			local method = getnamecallmethod()
-			if typeof(self) == "Instance" and self.ClassName == "RemoteEvent" and self.Name == "RemoteEvent" and not self:IsDescendantOf(game:GetService("ReplicatedStorage")) then
-				if method == "FireServer" or method == "Kick" then
-					return
-				end
-			end
-		end
-		return oldNamecall(self, ...)
-	end))
-	if setstackhidden then pcall(setstackhidden, oldNamecall, true) end
 	-- Find the ClientFighter module's GetCameraData function so we can swap its env
 	local getCameraData = nil
 	if type(filtergc) == "function" then
@@ -330,22 +315,6 @@ if genv.solix_bypass_job ~= game.JobId then
 		end
 	end
 	if type(getCameraData) ~= "function" then
-		for _, cand in getgc(true) do
-			if typeof(cand) == "table" then
-				local fn = rawget(cand, "GetCameraData")
-				if type(fn) == "function" then getCameraData = fn; break end
-			end
-			local okm, mt = pcall(getrawmetatable, cand)
-			if okm and type(mt) == "table" then
-				local fn = rawget(mt, "GetCameraData")
-				if type(fn) == "function" then getCameraData = fn; break end
-			end
-		end
-	end
-	local waited = 0
-	while type(getCameraData) ~= "function" and waited < 30 do
-		task.wait(1)
-		waited += 1
 		for _, cand in getgc(true) do
 			if typeof(cand) == "table" then
 				local fn = rawget(cand, "GetCameraData")
