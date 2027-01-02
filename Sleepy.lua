@@ -128,57 +128,243 @@ end
 
 pcall(function()
 -- solixbypass.lua
--- AC bypass for Potassium executor, rewritten for the updated Rivals AC dump
--- (ReplicatedFirst.LocalScript3 => ac_dump_5.lua, Luraph VM).
--- No 32-slot detection table in this build: report paths are three factory
--- closures at [33] (Kick), [87] (FireServer(nil)), [11186] (transient RemoteEvent
--- report). Hook them by shape so invoking them returns a no-op closure.
+-- AC bypass for Potassium executor, Rivals (ReplicatedFirst.LocalScript3, Luraph VM).
+--
+-- Why the old lookup self-kicked "ac table not found":
+--   * It identity-compared rawget(cand, 16) == getfenv and
+--     rawget(cand, 125) == select. The AC object binds the GAME environment's
+--     natives (its Kq slot is getfenv(), i.e. getrenv()), while the executor
+--     thread's globals can be shadowed/wrapped (getfenv especially). One
+--     mismatch rejects the real table.
+--   * "mq"/"E" are Luraph-generated handler names and are not stable.
+--
+-- Fix: shape-only lookup. The AC object is a plain table with an empty
+-- metatable that carries the Luraph native-binding table: 120+ integer slots
+-- in [0,127] holding functions (native globals), 20+ big numeric proto keys
+-- (>127) holding closures, and 130+ string keys holding VM handler closures.
+-- No global identity or handler name is required.
+--
+-- Report paths remain the three proto factories (Kick(workspace),
+-- FireServer(nil), transient RemoteEvent:FireServer). They are discovered by
+-- walking constants recursively through protos for the "Kick"/"FireServer"
+-- markers, with the ac_dump_5 keys 33/87/11186 kept as a fallback. Each
+-- factory is hookfunction'd in place to return a self-returning no-op
+-- closure, so every call depth is inert and never raises inside the AC VM.
+-- Report closures already instantiated before the hook are swept from
+-- getgc(false), matched strictly by proto markers + LocalScript3 source.
+--
+-- Lookup no longer self-kicks on failure: it retries with a bounded async
+-- poll, so a late-created table is still caught.
+
 local REPORT_KEYS = { 33, 87, 11186 }
-local ERROR_SUPPRESSIONS = {
-	"error_sink", "C stack overflow", "lacking capability", "Maximum event re-entrancy",
-	"ScriptContext.Error", "LocalScript3", "ReplicatedFirst.LocalScript3",
-	"Replicated First.LocalScript3", "Reward is not a valid member of Frame",
-}
+local REPORT_MARKERS = { "Kick", "FireServer" }
+
+-- Shape thresholds sampled from ac_dump_5.lua with wide margins.
+local MIN_RANGE_FUNCS = 48
+local MIN_PROTO_FUNCS = 6
+local MIN_STRING_FUNCS = 24
+local MAX_TABLE_ENTRIES = 1024
+local LOOKUP_RETRIES = 30
+local LOOKUP_INTERVAL = 1.0
+
+-- Services.
 local playersService = game:GetService("Players")
 local runService = game:GetService("RunService")
+
+-- Keep originals alive for the life of the job.
+local hookedOriginals = {}
+
 --==============================================================================
--- A. Find the AC VM object table by shape.
---   Fingerprint: sparse table, empty metatable, native-global chain
---   ([16]=getfenv, [125]=select), [14]=0, string-key "mq"/"E" present.
+-- A. Shape-only AC object lookup.
 --==============================================================================
-local function findAcObjectTable()
-	for _, cand in getgc(true) do
-		if typeof(cand) ~= "table" then continue end
-		local okMeta, meta = pcall(getrawmetatable, cand)
-		if not okMeta then continue end
-		local okRawlen, mlen = pcall(rawlen, meta)
-		if not (okRawlen and mlen == 0) then continue end
-		if rawget(cand, 125) ~= select then continue end
-		if rawget(cand, 16) ~= getfenv then continue end
-		if rawget(cand, 14) ~= 0 then continue end
-		if typeof(rawget(cand, "mq")) ~= "function" then continue end
-		if typeof(rawget(cand, "E")) ~= "function" then continue end
-		return cand
+---Score a GC value against the Luraph object fingerprint.
+---@param cand any
+---@return number?
+local function classifyCandidate(cand)
+	if typeof(cand) ~= "table" then return nil end
+
+	local rangeFuncs, protoFuncs, stringFuncs, entries = 0, 0, 0, 0
+	for key, value in pairs(cand) do
+		entries += 1
+		if entries > MAX_TABLE_ENTRIES then return nil end
+		if typeof(value) ~= "function" then continue end
+		local keyType = type(key)
+		if keyType == "number" then
+			if key >= 0 and key <= 127 then
+				rangeFuncs += 1
+			elseif key > 127 then
+				protoFuncs += 1
+			end
+		elseif keyType == "string" then
+			stringFuncs += 1
+		end
 	end
-	return nil
+
+	if rangeFuncs < MIN_RANGE_FUNCS then return nil end
+	if protoFuncs < MIN_PROTO_FUNCS then return nil end
+	if stringFuncs < MIN_STRING_FUNCS then return nil end
+
+	-- The AC builds its object as setmetatable(object, {}).
+	local okMeta, meta = pcall(getrawmetatable, cand)
+	if not okMeta then return nil end
+	if meta ~= nil and type(meta) ~= "table" then return nil end
+
+	local score = rangeFuncs + stringFuncs + protoFuncs * 2
+	if meta ~= nil and next(meta) == nil then score += 1000 end
+	return score
 end
+
+---Find the AC VM object table by structure alone.
+---@return table?
+local function findAcObjectTable()
+	local best, bestScore = nil, -1
+	for _, cand in getgc(true) do
+		local score = classifyCandidate(cand)
+		if score ~= nil and score > bestScore then
+			best, bestScore = cand, score
+		end
+	end
+	return best
+end
+
 --==============================================================================
--- B. Hook the report factories so invoking one returns a no-op closure.
+-- B. Marker-based report factory discovery + in-place neutralization.
 --==============================================================================
+---Collect string constants from a closure and every nested proto.
+---@param fn function
+---@return table<string, boolean>
+local function collectProtoStrings(fn)
+	local found = {}
+	local visited = {}
+	local queue = { fn }
+	local head = 1
+
+	while head <= #queue do
+		local current = queue[head]
+		head += 1
+		if not visited[current] then
+			visited[current] = true
+
+			local okConstants, constants = pcall(debug.getconstants, current)
+			if okConstants and type(constants) == "table" then
+				for _, constant in pairs(constants) do
+					if type(constant) == "string" then
+						found[constant] = true
+					end
+				end
+			end
+
+			local okProtos, protos = pcall(debug.getprotos, current)
+			if okProtos and type(protos) == "table" then
+				for _, proto in pairs(protos) do
+					if proto ~= nil and not visited[proto] then
+						queue[#queue + 1] = proto
+					end
+				end
+			end
+		end
+	end
+
+	return found
+end
+
+---Whether a closure's proto tree carries a report marker string.
+---@param fn function
+---@return boolean
+local function isReportFactory(fn)
+	local strings = collectProtoStrings(fn)
+	for _, marker in ipairs(REPORT_MARKERS) do
+		if strings[marker] then return true end
+	end
+	return false
+end
+
+-- Self-returning no-op: every invocation at any depth returns a callable no-op
+-- instead of nil, so the VM never throws calling into a dead report chain.
+local noop
+noop = newcclosure(function()
+	return noop
+end)
+
+---Replace one factory in place so calls return the no-op closure.
+---@param factory function
+---@return boolean
+local function neutralizeFactory(factory)
+	local ok, original = pcall(hookfunction, factory, newcclosure(function()
+		return noop
+	end))
+	if not ok then return false end
+	if original ~= nil then
+		hookedOriginals[#hookedOriginals + 1] = original
+	end
+	return true
+end
+
+---Hook every report factory reachable on the AC object table.
+---@param object table
+---@return table, table
 local function hookReportFactories(object)
 	local hooked = {}
-	for _, key in ipairs(REPORT_KEYS) do
-		local factory = rawget(object, key)
-		if typeof(factory) ~= "function" then continue end
-		local ok = pcall(hookfunction, factory, newcclosure(function()
-			return function() end
-		end))
-		if ok then hooked[#hooked + 1] = key end
+	local hookedSet = {}
+
+	for _, value in pairs(object) do
+		if typeof(value) ~= "function" then continue end
+		if type(iscclosure) == "function" and iscclosure(value) then continue end
+		if hookedSet[value] then continue end
+		if not isReportFactory(value) then continue end
+		if neutralizeFactory(value) then
+			hookedSet[value] = true
+			hooked[#hooked + 1] = value
+		end
 	end
-	return hooked
+
+	-- Fallback for builds where constants/protos cannot be walked.
+	if #hooked == 0 then
+		for _, key in ipairs(REPORT_KEYS) do
+			local factory = rawget(object, key)
+			if typeof(factory) ~= "function" or hookedSet[factory] then continue end
+			if neutralizeFactory(factory) then
+				hookedSet[factory] = true
+				hooked[#hooked + 1] = factory
+			end
+		end
+	end
+
+	return hooked, hookedSet
 end
+
+---Sweep report closures that were instantiated before the factory hook.
+---Restricted to the AC script's own closures (marker + source match) so game
+---code that legitimately calls Kick/FireServer is never touched.
+---@param hookedSet table
+---@return table
+local function neutralizeExistingReports(hookedSet)
+	local extraHooked = {}
+	if type(getgc) ~= "function" then return extraHooked end
+
+	for _, fn in getgc(false) do
+		if typeof(fn) ~= "function" then continue end
+		if hookedSet[fn] then continue end
+		if type(iscclosure) == "function" and iscclosure(fn) then continue end
+		if type(isexecutorclosure) == "function" and isexecutorclosure(fn) then continue end
+
+		local okSource, source = pcall(debug.info, fn, "s")
+		if not okSource or type(source) ~= "string" then continue end
+		if not string.find(source, "ReplicatedFirst", 1, true) then continue end
+		if not string.find(source, "LocalScript3", 1, true) then continue end
+		if not isReportFactory(fn) then continue end
+
+		if neutralizeFactory(fn) then
+			hookedSet[fn] = true
+			extraHooked[#extraHooked + 1] = fn
+		end
+	end
+
+	return extraHooked
+end
+
 --==============================================================================
--- C. Suppress error sinks (additive, non-gameplay).
+-- C. Suppress error sinks so AC errors never leak (additive, non-gameplay).
 --==============================================================================
 local function suppressErrorSinks()
 	if type(getgenv) ~= "function" then return end
@@ -189,6 +375,7 @@ local function suppressErrorSinks()
 		g.solix_report_error = function() end
 	end)
 end
+
 --==============================================================================
 -- D. Tracer leak guard (additive, non-gameplay).
 --==============================================================================
@@ -206,11 +393,13 @@ local function isLeakyConnection(conn)
 	end
 	return (match and thread) or nil
 end
+
 local function startTracerGuard()
 	if type(getconnections) ~= "function" then return end
 	local g = type(getgenv) == "function" and getgenv() or {}
 	if g.solix_tracer_guard_started then return end
 	g.solix_tracer_guard_started = true
+
 	task.spawn(function()
 		local seenAt = setmetatable({}, { __mode = "k" })
 		while true do
@@ -233,29 +422,61 @@ local function startTracerGuard()
 		end
 	end)
 end
+
 --==============================================================================
--- E. Run once per server job.
+-- E. Run once per server job, retrying lookup instead of self-kicking.
 --==============================================================================
+---@return boolean
 local function runBypass()
 	local g = type(getgenv) == "function" and getgenv() or {}
-	if g.solix_bypass_job == game.JobId then return end
+	if g.solix_bypass_job == game.JobId then return true end
+
 	local object = findAcObjectTable()
-	if object == nil then
-		local p = playersService.LocalPlayer
-		if p then p:Kick("bypass didnt work report to dev. (ac table not found)") end
-		return
-	end
-	local hooked = hookReportFactories(object)
-	if #hooked == 0 then
-		local p = playersService.LocalPlayer
-		if p then p:Kick("bypass didnt work report to dev. (no factory hooked)") end
-		return
-	end
+	if object == nil then return false end
+
+	local hooked, hookedSet = hookReportFactories(object)
+	if #hooked == 0 then return false end
+	neutralizeExistingReports(hookedSet)
+
 	suppressErrorSinks()
 	startTracerGuard()
 	g.solix_bypass_job = game.JobId
+	print("[solix bypass] active")
+	return true
 end
-runBypass()
+
+---@param err any
+local function onBypassError(err)
+	warn("[solix bypass] " .. tostring(err))
+	warn(debug.traceback())
+end
+
+local function startBypass()
+	local g = type(getgenv) == "function" and getgenv() or {}
+	if g.solix_bypass_job == game.JobId or g.solix_bypass_pending then return end
+
+	local ok, finished = pcall(runBypass)
+	if ok and finished then return end
+
+	g.solix_bypass_pending = true
+	task.spawn(function()
+		local success = false
+		for _ = 1, LOOKUP_RETRIES do
+			task.wait(LOOKUP_INTERVAL)
+			local okRun, done = pcall(runBypass)
+			if okRun and done then
+				success = true
+				break
+			end
+		end
+		g.solix_bypass_pending = false
+		if not success then
+			warn("[solix bypass] AC object table not found after retries")
+		end
+	end)
+end
+
+xpcall(startBypass, onBypassError)
 print("Nigga bypss Finisehd!")
 if type(getgenv) == "function" then pcall(function() getgenv().solix_debug = false end) end
 end)
