@@ -128,267 +128,69 @@ end
 
 pcall(function()
 -- solixbypass.lua
--- AC bypass for Potassium executor, rewritten for new AC dumps (Rivals/Sleepy).
--- Handles both legacy 32-slot table and new virtualized dispatch table.
---==============================================================================
--- Configuration (build-specific values from Rivals/Sleepy AC)
---==============================================================================
-local DETECTION_TABLE_SIZE  = 32
-local DETECTION_SOURCE      = "=ReplicatedFirst.LocalScript3"
-local JOB_SALT              = 514788887
-local CLIENT_FIGHTER_PATH   = "Players .%*.PlayerScripts.Modules.ClientReplicatedClasses.ClientFighter"
-local SOLIX_FLAG_CAP        = 50
-local envGet, envSet = (loadstring and loadstring("return getfenv, setfenv")()) or { getfenv, setfenv }
-local getgenv_ = rawget(_G, "getgenv") or getfenv
-local playersService = game:GetService("Players")
-local genv = getgenv_()
---==============================================================================
--- A. Find the AC detection table
---   Tries legacy 32-slot sequential table first, then falls back to sparse
---   virtualized table (new AC dumps show sparse keys like [101], [17], [125]).
---==============================================================================
-local function findDetectionTable()
-	-- Legacy: exact 32-slot sequential table
-	for _, cand in getgc(true) do
-		if typeof(cand) ~= "table" then continue end
-		if not getrawmetatable(cand) then continue end
-		local meta = getrawmetatable(cand)
-		if rawlen(meta) ~= 0 or rawlen(cand) ~= DETECTION_TABLE_SIZE then continue end
-		local ok = true
-		for i = 1, DETECTION_TABLE_SIZE do
-			local fn = rawget(cand, i)
-			if typeof(fn) ~= "function" then ok = false; break end
-			local info = debug.getinfo(fn)
-			if not info or info.source ~= DETECTION_SOURCE then ok = false; break end
-		end
-		if ok then return cand end
-	end
-	-- Fallback: sparse virtualized table (new AC structure)
-	for _, cand in getgc(true) do
-		if typeof(cand) ~= "table" then continue end
-		if not getrawmetatable(cand) then continue end
-		local fnCount = 0
-		local ok = true
-		local iter = next(cand, nil)
-		while iter ~= nil do
-			local v = rawget(cand, iter)
-			if typeof(v) == "function" then
-				local info = debug.getinfo(v)
-				if not info or info.source ~= DETECTION_SOURCE then ok = false; break end
-				fnCount = fnCount + 1
-			elseif typeof(v) == "number" or typeof(v) == "string" then
-				-- ok, non-function entry
-			else
-				ok = false; break
-			end
-			iter = next(cand, iter)
-		end
-		if ok and fnCount >= 16 then return cand end
-	end
-	return nil
-end
---==============================================================================
--- B. Per-JobId slot hash + hook
---   Hooks the slot the AC resolves per-JobId. For sparse tables, hash maps
---   to a key via the table's sorted key list.
---==============================================================================
-local function hashSlot(str)
-	local n = 0
-	for i = 1, #str do n = (n * 31 + string.byte(str, i) - 48) % DETECTION_TABLE_SIZE end
-	return n + 1
-end
-local function jobDigits(jobId)
-	local out = {}
-	for d in string.gmatch(jobId, "%d") do out[#out + 1] = d end
-	return table.concat(out)
-end
-local function resolveSlot(target, slot)
-	-- Legacy sequential: raw slot index
-	local fn = rawget(target, slot)
-	if type(fn) == "function" then return fn end
-	-- Sparse: collect function-valued keys, pick by hash mod count
-	local keys = {}
-	local iter = next(target, nil)
-	while iter ~= nil do
-		if typeof(rawget(target, iter)) == "function" then
-			keys[#keys + 1] = iter
-		end
-		iter = next(target, iter)
-	end
-	if #keys == 0 then return nil end
-	table.sort(keys, function(a, b) return tonumber(a) < tonumber(b) end)
-	local idx = ((slot - 1) % #keys) + 1
-	local key = keys[idx]
-	return rawget(target, key), key
-end
---==============================================================================
--- C. AC flag log + notification pump (shared via getgenv().solix_ac_flags)
---==============================================================================
-local function acFlags()
-	if type(getgenv) ~= "function" then return nil end
-	local ok, result = pcall(getgenv)
-	if ok ~= true or type(result) ~= "table" then return nil end
-	local flags = result.solix_ac_flags
-	if type(flags) == "table" then return flags end
-	flags = { count = 0, list = {}, queue = {}, notifierActive = false }
-	result.solix_ac_flags = flags
-	return flags
-end
-local function getLibrary()
-	if type(getgenv) ~= "function" then return nil end
-	local ok, result = pcall(getgenv)
-	if ok ~= true or type(result) ~= "table" then return nil end
-	local lib = result.Library
-	if type(lib) == "table" and type(lib.Notify) == "function" then return lib end
-	return nil
-end
-local function pumpFlags(flags)
-	if flags.notifierActive == true then return end
-	flags.notifierActive = true
-	task.spawn(function()
-		local deadline = os.clock() + 90
-		local lib = getLibrary()
-		if lib == nil then
-			while os.clock() < deadline do
-				task.wait(0.5)
-				lib = getLibrary()
-				if lib ~= nil then break end
-			end
-		end
-		if lib ~= nil then
-			while #flags.queue > 0 do
-				local entry = table.remove(flags.queue, 1)
-				pcall(function()
-					lib:Notify({
-						Title = "Anti-Cheat Flag", Description = entry, Duration = 6,
-						Color = Color3.new(1, 0.32941177487373352, 0.32941177487373352),
-					})
-				end)
-			end
-		end
-		flags.notifierActive = false
-	end)
-end
-local function mitigated(signature)
-	pcall(function()
-		local flags = acFlags()
-		if flags ~= nil then
-			flags.count = (flags.count or 0) + 1
-			local list = flags.list
-			list[#list + 1] = { signature = signature, at = os.clock(), traceback = debug.traceback("", 2) }
-			while SOLIX_FLAG_CAP < #list do table.remove(list, 1) end
-			-- silent: LogService.MessageOut echoes warns back to the AC
-			if false then warn("[solix] mitigated anti-cheat detection #" .. tostring(flags.count) .. ": " .. signature) end
-			local queue = flags.queue
-			queue[#queue + 1] = "Mitigated detection: " .. signature
-			while SOLIX_FLAG_CAP < #queue do table.remove(queue, 1) end
-			pumpFlags(flags)
-			return
-		end
-		if false then warn("[solix] mitigated anti-cheat detection: " .. signature) end
-	end)
-end
---==============================================================================
--- D. Run the bypass once per server job
---==============================================================================
-if genv.solix_bypass_job ~= game.JobId then
-	local target = findDetectionTable()
-	if not target then
-		playersService.LocalPlayer:Kick("bypass didnt work report to dev.")
-		return
-	end
-	local slot = hashSlot(tostring(JOB_SALT) .. jobDigits(game.JobId))
-	local fn, key = resolveSlot(target, slot)
-	if type(fn) == "function" then
-		hookfunction(fn, function(arg) mitigated(arg) end)
-	end
-	print("ac fully bypassed")
-	-- Find the ClientFighter module's GetCameraData function so we can swap its env
-	local getCameraData = nil
-	if type(filtergc) == "function" then
-		local ok, result = pcall(filtergc, "table", { Keys = { "GetCameraData" } })
-		if ok == true and type(result) == "table" then
-			for _, owner in result do
-				local fn = rawget(owner, "GetCameraData")
-				if type(fn) == "function" then getCameraData = fn; break end
-			end
-		end
-	end
-	if type(getCameraData) ~= "function" then
-		for _, cand in getgc(true) do
-			if typeof(cand) == "table" then
-				local fn = rawget(cand, "GetCameraData")
-				if type(fn) == "function" then getCameraData = fn; break end
-			end
-			local okm, mt = pcall(getrawmetatable, cand)
-			if okm and type(mt) == "table" then
-				local fn = rawget(mt, "GetCameraData")
-				if type(fn) == "function" then getCameraData = fn; break end
-			end
-		end
-	end
-	if type(getCameraData) ~= "function" then
-		playersService.LocalPlayer:Kick("couldnt bypass, report to dev")
-		return
-	end
-	local env = envGet(getCameraData)
-	local rawMeta = getrawmetatable(env)
-	local indexMeta = rawMeta and (rawMeta.__index or env) or env
-	local debugLib = rawget(env, "debug")
-	if type(debugLib) ~= "table" and type(indexMeta) == "table" then debugLib = indexMeta.debug end
-	debugLib = debugLib or debug
-	local info = debugLib.info
-	local function fighterSource()
-		return CLIENT_FIGHTER_PATH:format(playersService.LocalPlayer.Name)
-	end
-	-- Fake env: debug.info spoofs frame 2 as "slf" coming from the ClientFighter path
-	local fakeEnv = setmetatable({
-		debug = setmetatable({
-			info = function(arg, arg2, ...)
-				if type(arg) == "number" and arg == 2 and arg2 == "slf" then
-					return fighterSource(), 3, function() end
-				end
-				if type(arg) == "function" and arg2 == "s" then
-					return fighterSource()
-				end
-				return info(arg, arg2, ...)
-			end,
-			traceback = function() return string.rep("tom pearl", 10) end,
-		}, { __index = debugLib }),
-	}, { __index = indexMeta })
-	envSet(getCameraData, fakeEnv)
-	genv.solix_bypass_job = game.JobId
-end
---==============================================================================
--- E. Error-sink + integrity parity
---   Solix disables its Discord error webhook when on Delta / futhur_debugging
---   and suppresses errors that mention LocalScript3 so the AC's own errors
---   never leak through the error sink.
---==============================================================================
+-- AC bypass for Potassium executor, rewritten for the updated Rivals AC dump
+-- (ReplicatedFirst.LocalScript3 => ac_dump_5.lua, Luraph VM).
+-- No 32-slot detection table in this build: report paths are three factory
+-- closures at [33] (Kick), [87] (FireServer(nil)), [11186] (transient RemoteEvent
+-- report). Hook them by shape so invoking them returns a no-op closure.
+local REPORT_KEYS = { 33, 87, 11186 }
 local ERROR_SUPPRESSIONS = {
 	"error_sink", "C stack overflow", "lacking capability", "Maximum event re-entrancy",
 	"ScriptContext.Error", "LocalScript3", "ReplicatedFirst.LocalScript3",
 	"Replicated First.LocalScript3", "Reward is not a valid member of Frame",
 }
-local function isSuppressedError(message)
-	local s = tostring(message or "")
-	if s == "" then return true end
-	for _, needle in ERROR_SUPPRESSIONS do
-		if string.find(s, needle, 1, true) then return true end
+local playersService = game:GetService("Players")
+local runService = game:GetService("RunService")
+--==============================================================================
+-- A. Find the AC VM object table by shape.
+--   Fingerprint: sparse table, empty metatable, native-global chain
+--   ([16]=getfenv, [125]=select), [14]=0, string-key "mq"/"E" present.
+--==============================================================================
+local function findAcObjectTable()
+	for _, cand in getgc(true) do
+		if typeof(cand) ~= "table" then continue end
+		local okMeta, meta = pcall(getrawmetatable, cand)
+		if not okMeta then continue end
+		local okRawlen, mlen = pcall(rawlen, meta)
+		if not (okRawlen and mlen == 0) then continue end
+		if rawget(cand, 125) ~= select then continue end
+		if rawget(cand, 16) ~= getfenv then continue end
+		if rawget(cand, 14) ~= 0 then continue end
+		if typeof(rawget(cand, "mq")) ~= "function" then continue end
+		if typeof(rawget(cand, "E")) ~= "function" then continue end
+		return cand
 	end
-	return false
+	return nil
 end
-if type(getgenv) == "function" then
+--==============================================================================
+-- B. Hook the report factories so invoking one returns a no-op closure.
+--==============================================================================
+local function hookReportFactories(object)
+	local hooked = {}
+	for _, key in ipairs(REPORT_KEYS) do
+		local factory = rawget(object, key)
+		if typeof(factory) ~= "function" then continue end
+		local ok = pcall(hookfunction, factory, newcclosure(function()
+			return function() end
+		end))
+		if ok then hooked[#hooked + 1] = key end
+	end
+	return hooked
+end
+--==============================================================================
+-- C. Suppress error sinks (additive, non-gameplay).
+--==============================================================================
+local function suppressErrorSinks()
+	if type(getgenv) ~= "function" then return end
+	local ok, g = pcall(getgenv)
+	if not ok or type(g) ~= "table" then return end
 	pcall(function()
-		local g = getgenv()
 		g.solix_error_logger = function() end
 		g.solix_report_error = function() end
 	end)
 end
 --==============================================================================
--- F. Tracer leak guard
---   Reclaim foreign RunService connections whose call chain reaches
---   ClientDuel / DuelInterface (the AC's own render loops).
+-- D. Tracer leak guard (additive, non-gameplay).
 --==============================================================================
 local function isLeakyConnection(conn)
 	if conn == nil then return nil end
@@ -404,13 +206,16 @@ local function isLeakyConnection(conn)
 	end
 	return (match and thread) or nil
 end
-if type(getconnections) == "function" and not genv.solix_tracer_guard_started then
-	genv.solix_tracer_guard_started = true
+local function startTracerGuard()
+	if type(getconnections) ~= "function" then return end
+	local g = type(getgenv) == "function" and getgenv() or {}
+	if g.solix_tracer_guard_started then return end
+	g.solix_tracer_guard_started = true
 	task.spawn(function()
 		local seenAt = setmetatable({}, { __mode = "k" })
 		while true do
 			task.wait(2.5)
-			local ok, conns = pcall(getconnections, game:GetService("RunService").RenderStepped)
+			local ok, conns = pcall(getconnections, runService.RenderStepped)
 			if ok and type(conns) == "table" then
 				local now = os.clock()
 				for _, conn in conns do
@@ -428,6 +233,29 @@ if type(getconnections) == "function" and not genv.solix_tracer_guard_started th
 		end
 	end)
 end
+--==============================================================================
+-- E. Run once per server job.
+--==============================================================================
+local function runBypass()
+	local g = type(getgenv) == "function" and getgenv() or {}
+	if g.solix_bypass_job == game.JobId then return end
+	local object = findAcObjectTable()
+	if object == nil then
+		local p = playersService.LocalPlayer
+		if p then p:Kick("bypass didnt work report to dev. (ac table not found)") end
+		return
+	end
+	local hooked = hookReportFactories(object)
+	if #hooked == 0 then
+		local p = playersService.LocalPlayer
+		if p then p:Kick("bypass didnt work report to dev. (no factory hooked)") end
+		return
+	end
+	suppressErrorSinks()
+	startTracerGuard()
+	g.solix_bypass_job = game.JobId
+end
+runBypass()
 print("Nigga bypss Finisehd!")
 if type(getgenv) == "function" then pcall(function() getgenv().solix_debug = false end) end
 end)
